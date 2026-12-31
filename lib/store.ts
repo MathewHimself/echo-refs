@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
 import type { PoolClient } from 'pg';
+import type { Palette } from './color';
 import { q, tx } from './db';
 import { llmReady } from './llm';
 import { normalizeImage, sameImage, type Print } from './pixels';
@@ -40,9 +41,9 @@ export async function pluginUser(req: Request): Promise<User | null> {
 
 export type Ref = {
   id: string; width: number; height: number; folder: string; source: string; type: string | null; scales: number[]; why: string; page: string | null;
-  method: 'ai' | 'local' | 'pixels' | 'human' | null; status: 'queued' | 'reading' | 'ready'; tags: string[];
+  method: 'ai' | 'local' | 'pixels' | 'human' | null; status: 'queued' | 'reading' | 'ready'; tags: string[]; palette: Palette | null;
 };
-const REF = `r.id, r.width, r.height, r.folder, r.source, r.type, r.scales, r.why, r.page_url as page, r.method, r.status,
+const REF = `r.id, r.width, r.height, r.folder, r.source, r.type, r.scales, r.why, r.page_url as page, r.method, r.status, r.palette,
   coalesce((select array_agg(t.tag order by t.tag) from ref_tags t where t.ref_id = r.id), '{}') as tags`;
 
 export const refsOf = (user: User) => q<Ref>(`select ${REF} from refs r where r.user_id = $1 order by r.created_at desc, r.id`, [user.id]);
@@ -88,7 +89,7 @@ export async function addRef(user: User, input: Buffer, { source, folder, keepDu
 
 type Img = Awaited<ReturnType<typeof normalizeImage>>;
 async function insertRef(c: PoolClient, user: User, img: Img, source: string, folder: string, page: string | null = null): Promise<string> {
-  const { rows } = await c.query('insert into refs (user_id, folder, source, width, height, sha, print, page_url) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id', [user.id, folder.trim().slice(0, 60), source, img.width, img.height, img.sha, img.print, page]);
+  const { rows } = await c.query('insert into refs (user_id, folder, source, width, height, sha, print, page_url, palette) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id', [user.id, folder.trim().slice(0, 60), source, img.width, img.height, img.sha, img.print, page, JSON.stringify(img.palette)]);
   await c.query('insert into ref_images (ref_id, thumb, image) values ($1,$2,$3)', [rows[0].id, img.thumb, img.image]);
   return rows[0].id;
 }

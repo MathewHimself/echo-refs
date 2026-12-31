@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { pool, q, tx } from '../lib/db';
+import { colorsOf } from '../lib/pixels';
 import { DEFAULT_TAGS } from '../lib/vibe';
 
 /** Ждём базу и создаём таблицы. Можно запускать сколько угодно раз. */
@@ -19,6 +20,12 @@ async function main() {
     await c.query(schema);
     await c.query('update tags set base = name where base is null and name = any($1)', [DEFAULT_TAGS]);
   });
+  // Картинкам из прежних версий считаем цвета один раз.
+  for (;;) {
+    const rows = await q<{ id: string; thumb: Buffer }>('select r.id, i.thumb from refs r join ref_images i on i.ref_id = r.id where r.palette is null limit 50');
+    if (!rows.length) break;
+    for (const r of rows) await q('update refs set palette = $2 where id = $1', [r.id, JSON.stringify(await colorsOf(r.thumb).catch(() => []))]);
+  }
   await pool().end();
 }
 main().catch((e) => {

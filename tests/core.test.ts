@@ -1,3 +1,6 @@
+import { paletteOf } from '@/lib/color';
+import { findRefs, NOTHING, sameWord } from '@/lib/find';
+import type { Ref } from '@/lib/store';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { normalizeImage, pixelScales, sameImage } from '@/lib/pixels';
@@ -109,5 +112,30 @@ describe('рекомендации для проекта', () => {
   it('без тегов или без совпадений ничего не выдумывает', () => {
     expect(recommend(all, [])).toEqual([]);
     expect(recommend(all, ['рейв'])).toEqual([]);
+  });
+});
+
+describe('поиск по словам и цвету', () => {
+  const ref = (id: string, p: Partial<Ref>): Ref => ({ id, width: 1, height: 1, folder: '', source: 'site', type: null, scales: [0, 0, 0, 0, 0, 0], why: '', page: null, method: 'local', status: 'ready', tags: [], palette: [], ...p });
+  const list = [
+    ref('why', { why: 'кислотный цвет' }), ref('tag', { tags: ['кислотный'], palette: [['#d8342c', 0.5], ['#ffffff', 0.5]] }),
+    ref('grey', { folder: 'Кернунн', palette: [['#808080', 0.9], ['#e0322b', 0.02]] }), ref('warm', { scales: [2, 0, 0, 0, 0, 0], type: 'фото', palette: [['#ffffff', 1]] }),
+  ];
+  const ids = (p: Partial<typeof NOTHING>) => findRefs(list, { ...NOTHING, ...p }).map((r) => r.id);
+  it('находит слово в другой форме, тег ставит выше описания', () => {
+    expect(ids({ text: 'кислотные' })).toEqual(['tag', 'why']);
+    expect(ids({ text: 'керн' })).toEqual(['grey']);
+    expect(ids({ text: 'тёплое фото' })).toEqual(['warm']);
+    expect(sameWord('красивый', 'красный')).toBe(false);
+  });
+  it('цвет ищет и кружком, и словом, мелкую деталь не считает', () => {
+    expect(ids({ color: '#e0322b' })).toEqual(['tag']);
+    expect(ids({ text: 'красный' })).toEqual(['tag']);
+    expect(ids({ tags: ['кислотный'], color: '#2b55d9' })).toEqual([]);
+    expect(ids({})).toHaveLength(4);
+  });
+  it('палитра складывает близкие точки и хранит доли', () => {
+    const p = paletteOf(Buffer.from([...Array(30).fill([255, 0, 0]), ...Array(30).fill([250, 4, 4]), ...Array(40).fill([255, 255, 255])].flat()));
+    expect(p.map(([, s]) => s)).toEqual([0.6, 0.4]);
   });
 });

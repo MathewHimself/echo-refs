@@ -37,6 +37,8 @@ create table if not exists refs (
 );
 -- откуда картинка: страница сайта или блок Are.na
 alter table refs add column if not exists page_url text;
+-- главные цвета и их доли: [["#e0322b", 0.4], ...]
+alter table refs add column if not exists palette jsonb;
 -- нарисованные примеры из первых версий больше не нужны
 delete from refs where source = 'demo';
 alter table refs drop constraint if exists refs_source_check;

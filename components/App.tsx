@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type ApiError, imagesWord, plural, refsWord } from '@/lib/client';
+import { findRefs, isFinding, NOTHING, type Find } from '@/lib/find';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
 import { AddDialog } from './AddDialog';
@@ -10,6 +11,7 @@ import { EditPill } from './EditPill';
 import { Panel } from './Panel';
 import { PluginDialog } from './PluginDialog';
 import { Projects } from './Projects';
+import { Search } from './Search';
 import { Tags } from './Tags';
 import { Tile } from './Tile';
 import { useLibrary } from './useLibrary';
@@ -29,6 +31,7 @@ const EMPTY: Library = { refs: [], tags: [], collections: [], plugin: false, ai:
 export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const [tab, setTab] = useState<Tab>('lib');
   const [chip, setChip] = useState('');
+  const [find, setFind] = useState<Find>(NOTHING);
   const [sel, setSel] = useState<string[]>([]);
   const [scales, setScales] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [off, setOff] = useState<string[]>([]);
@@ -91,7 +94,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
     give: () => (busySending ? null : { tab, chip, sel, scales, off, dropped, banned }),
     take: (s, folder) => {
       if (s) { setTab(s.tab); setChip(s.chip); setSel(s.sel); setScales(s.scales); setOff(s.off); setDropped(s.dropped); setBanned(s.banned); }
-      if (folder) { setTab('lib'); setChip('@' + folder); }
+      if (folder) { setTab('lib'); setChip('@' + folder); setFind(NOTHING); }
       void refresh().catch(() => {});
     },
   });
@@ -191,8 +194,11 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   useEffect(() => { if (pending === 0 && !sel.length) reorder(); }, [pending === 0]); // eslint-disable-line
   const folders = useMemo(() => { const m = new Map<string, number>(); ready.forEach((r) => r.folder && m.set(r.folder, (m.get(r.folder) ?? 0) + 1)); return [...m]; }, [ready]);
   const tagCount = useMemo(() => { const m = new Map<string, number>(); ready.forEach((r) => r.tags.forEach((t) => m.set(t, (m.get(t) ?? 0) + 1))); return m; }, [ready]);
-  const topTags = lib.tags.filter((t) => tagCount.has(t.name)).sort((a, b) => tagCount.get(b.name)! - tagCount.get(a.name)!).slice(0, 9);
-  const shown = chip[0] === '@' ? ready.filter((r) => r.folder === chip.slice(1)) : chip ? ready.filter((r) => r.tags.includes(chip)) : ready;
+  const allTags = lib.tags.filter((t) => tagCount.has(t.name)).sort((a, b) => tagCount.get(b.name)! - tagCount.get(a.name)!);
+  const topTags = allTags.slice(0, 9);
+  const inChip = chip[0] === '@' ? ready.filter((r) => r.folder === chip.slice(1)) : chip ? ready.filter((r) => r.tags.includes(chip)) : ready;
+  const searching = isFinding(find);
+  const shown = useMemo(() => findRefs(inChip, find), [ready, chip, find]); // eslint-disable-line
   const results = (found ?? []).flatMap((id) => by.get(id) ?? []);
   const types = [...new Set(results.flatMap((r) => r.type ?? []))].slice(0, 4);
 
@@ -230,10 +236,11 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   return (
     <div className="app">
       <header className="head">
-        <b>Echo refs</b>
+        <div className="brand"><b>Echo refs</b>
         <nav aria-label="Разделы">
           {([['lib', 'Библиотека'], ['tags', 'Теги'], ['projects', 'Проекты']] as const).map(([k, name]) => <button key={k} aria-current={tab === k || (k === 'lib' && tab === 'find') ? 'page' : undefined} onClick={() => go(k)}>{name}</button>)}
-        </nav>
+        </nav></div>
+        {ready.length > 0 && <Search value={find} tags={allTags.map((t) => ({ name: t.name, n: tagCount.get(t.name)! }))} onChange={(f) => { setFind(f); if (tab !== 'lib') go('lib'); else main.current?.scrollTo(0, 0); }} />}
         <div className="tools">
           {reading.list.length > 0 && <Ring icon="read" name="Разметка" done={reading.done.length} total={reading.list.length} onClick={() => setDialog('read')} />}
           {files.length > 0 && <Ring icon="load" name="Загрузка" done={files.filter(settled).length} total={files.length} held={files.some((f) => f.state === 'hold')} onClick={() => setDialog('load')} />}
@@ -245,7 +252,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         <main className="main" ref={main}>
           {tab === 'lib' && (lib.refs.length ? (
             <>
-              <h1>{ready.length ? refsWord(ready.length) : 'Размечаю первые картинки'}</h1>
+              <h1>{searching ? (shown.length ? refsWord(shown.length) : 'Ничего не нашлось') : ready.length ? refsWord(ready.length) : 'Размечаю первые картинки'}</h1>
               <p className="lead">{ready.length ? 'Выбери две-три картинки с нужным ощущением, и я найду остальные.' : 'Появятся здесь сами, как только будут готовы.'}</p>
               {lib.eyes === 'loading' && !lib.ai && <p className="lead small" role="status">Скачиваю модель, 94 МБ. Пока размечаю по цвету и фактуре, потом перечитаю сам.</p>}
               {lib.ai && quick > 0 && pending === 0 && <p className="lead small">{imagesWord(quick)} {plural(quick, 'размечена', 'размечены', 'размечено')} быстрой моделью. <button className="link" style={{ minHeight: 0 }} onClick={() => act(() => api('/api/reread', {}))}>Перечитать большой</button></p>}
@@ -257,7 +264,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
                   onRename={async (to) => { let name = ''; if (await act(async () => { name = (await api<{ name: string }>('/api/tags', { name: t.name, to }, 'PATCH')).name; }) && chip === t.name) setChip(name); }} />)}
               </div>}
               {shown.length > 1 && <button className="link" style={{ minHeight: 0, marginBottom: 14 }} onClick={() => choose(allOn ? [] : [...new Set([...sel, ...shown.map((r) => r.id)])])}>{allOn ? 'Снять выделение' : `Выделить все ${shown.length}`}</button>}
-              {shown.length ? <Masonry items={shown} target={210} beside>{(r) => <Tile r={r} on={sel.includes(r.id)} onPick={onPick} />}</Masonry> : (chip ? <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p> : null)}
+              {shown.length ? <Masonry items={shown} target={210} beside>{(r) => <Tile r={r} on={sel.includes(r.id)} onPick={onPick} />}</Masonry> : (chip || searching ? <p className="soft">{searching ? `Попробуй другое слово или цвет${chip ? ' либо поищи во всей библиотеке' : ''}. ` : 'Здесь пусто. '}<button className="link" onClick={() => { setChip(''); setFind(NOTHING); }}>Показать все</button></p> : null)}
             </>
           ) : (
             <div style={{ maxWidth: 620 }}>
@@ -313,7 +320,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
       </div>
 
       {dialog === 'add' && <AddDialog rough={!lib.ai && lib.eyes === 'off'} onFiles={upload} onTake={take} onStart={start} onPlugin={connect} onClose={() => setDialog('')} />}
-      {dialog === 'load' && <LoadDialog files={files} onClose={closeLoad} onShow={() => { closeLoad(); setChip(''); go('lib'); }} />}
+      {dialog === 'load' && <LoadDialog files={files} onClose={closeLoad} onShow={() => { closeLoad(); setChip(''); setFind(NOTHING); go('lib'); }} />}
       {dialog === 'read' && <ReadDialog list={reading.list} done={reading.done} onClose={() => { setDialog(''); reading.clear(); }} />}
       {dialog === 'plugin' && <PluginDialog linked={lib.plugin} onClose={() => setDialog('')} />}
       {over && <div className="over">Отпускай, заберу</div>}
