@@ -14,7 +14,7 @@ COPY . .
 RUN npm run build || npx next build --webpack
 # Сюда воркер скачает встроенную модель, папка подключается как том.
 RUN mkdir -p data/models && chown node:node data/models
-ENV NODE_ENV=production PORT=3000
+ENV NODE_ENV=production PORT=3000 ORT_DISABLE_TELEMETRY=1
 EXPOSE 3000
 USER node
 CMD ["sh", "-c", "npm run setup && npm start"]

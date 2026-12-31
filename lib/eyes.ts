@@ -48,6 +48,9 @@ async function fetchModel(): Promise<string> {
   throw last;
 }
 
+// Движок onnxruntime по умолчанию шлёт статистику в Microsoft. Выключаем до загрузки, позже уже не действует.
+process.env.ORT_DISABLE_TELEMETRY = '1';
+
 let session: Promise<InferenceSession> | null = null;
 let failedAt = 0;
 export const eyesOff = () => process.env.LOCAL_MODEL === '0';
