@@ -5,7 +5,7 @@ import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
 import { AddDialog } from './AddDialog';
 import type { Batch } from './LinkImport';
-import { Masonry, src } from './bits';
+import { Masonry, Side, src } from './bits';
 import { EditPill } from './EditPill';
 import { Panel } from './Panel';
 import { PluginDialog } from './PluginDialog';
@@ -217,6 +217,8 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
 
   const closeLoad = () => { setDialog(''); setFiles((f) => (f.every(settled) ? [] : f)); };
 
+  const siding = picked.length > 0 && (tab === 'lib' || tab === 'find');
+
   if (away) return (
     <main className="alone">
       <h1>Библиотека открыта в другой вкладке</h1>
@@ -239,7 +241,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         </div>
       </header>
 
-      <div className="body">
+      <div className={`body${siding ? ' siding' : ''}`}>
         <main className="main" ref={main}>
           {tab === 'lib' && (lib.refs.length ? (
             <>
@@ -255,7 +257,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
                   onRename={async (to) => { let name = ''; if (await act(async () => { name = (await api<{ name: string }>('/api/tags', { name: t.name, to }, 'PATCH')).name; }) && chip === t.name) setChip(name); }} />)}
               </div>}
               {shown.length > 1 && <button className="link" style={{ minHeight: 0, marginBottom: 14 }} onClick={() => choose(allOn ? [] : [...new Set([...sel, ...shown.map((r) => r.id)])])}>{allOn ? 'Снять выделение' : `Выделить все ${shown.length}`}</button>}
-              {shown.length ? <Masonry items={shown} target={210}>{(r) => <Tile r={r} on={sel.includes(r.id)} onPick={onPick} />}</Masonry> : (chip ? <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p> : null)}
+              {shown.length ? <Masonry items={shown} target={210} beside>{(r) => <Tile r={r} on={sel.includes(r.id)} onPick={onPick} />}</Masonry> : (chip ? <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p> : null)}
             </>
           ) : (
             <div style={{ maxWidth: 620 }}>
@@ -298,7 +300,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
           {tab === 'tags' && <Tags lib={lib} count={tagCount} act={act} start={start} onRename={(a, b) => { if (chip === a) setChip(b); }} />}
         </main>
 
-        {picked.length > 0 && (tab === 'lib' || tab === 'find') && (
+        <Side open={siding}>
           <Panel picked={picked} scales={scales} moved={moved} words={words} off={off} ai={lib.ai} finding={tab === 'find'}
             onScales={(s) => { setScales(s); setNote(''); setSaved(false); }}
             onWord={(w) => { setOff(off.includes(w) ? off.filter((x) => x !== w) : [...off, w]); setSaved(false); }}
@@ -307,7 +309,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
             onSave={() => act(() => api(`/api/refs/${picked[0].id}`, { scales }, 'PATCH'))}
             onReread={() => { const id = picked[0].id; choose([]); void act(() => api(`/api/refs/${id}/reread`, {})); }}
             onDelete={() => { const ids = sel; choose([]); void act(async () => { const { deleted } = await api<{ deleted: number }>('/api/refs', { ids }, 'DELETE'); setToast(`${plural(deleted, 'Удалена', 'Удалено', 'Удалено')} ${imagesWord(deleted)}`); }); }} />
-        )}
+        </Side>
       </div>
 
       {dialog === 'add' && <AddDialog rough={!lib.ai && lib.eyes === 'off'} onFiles={upload} onTake={take} onStart={start} onPlugin={connect} onClose={() => setDialog('')} />}
