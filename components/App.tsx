@@ -229,7 +229,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
               {lib.ai && quick > 0 && pending === 0 && <p className="lead small">{imagesWord(quick)} {plural(quick, 'размечена', 'размечены', 'размечено')} быстрой моделью. <button className="link" style={{ minHeight: 0 }} onClick={() => act(() => api('/api/reread', {}))}>Перечитать большой</button></p>}
               {ready.length > 0 && <div className="chips">
                 <button className={`pill${chip ? '' : ' on'}`} aria-pressed={!chip} onClick={() => setChip('')}>Все<span>{ready.length}</span></button>
-                {folders.map(([f, n]) => <EditPill key={f} name={f} text={`Папка «${f}»`} count={n} on={chip === '@' + f} onPick={() => setChip('@' + f)}
+                {folders.map(([f, n]) => <EditPill key={f} name={f} text={f} count={n} on={chip === '@' + f} onPick={() => setChip('@' + f)}
                   onRename={async (to) => { if (await act(() => api('/api/folders', { name: f, to }, 'PATCH')) && chip === '@' + f) setChip('@' + to); }} />)}
                 {topTags.map((t) => <EditPill key={t.name} name={t.name} text={t.name} count={tagCount.get(t.name) ?? 0} on={chip === t.name} onPick={() => setChip(t.name)}
                   onRename={async (to) => { let name = ''; if (await act(async () => { name = (await api<{ name: string }>('/api/tags', { name: t.name, to }, 'PATCH')).name; }) && chip === t.name) setChip(name); }} />)}

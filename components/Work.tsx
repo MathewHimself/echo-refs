@@ -73,7 +73,7 @@ export function useReading(refs: Ref[], by: Map<string, Ref>) {
 
 export function ReadDialog({ list, done, onClose }: { list: Ref[]; done: Ref[]; onClose: () => void }) {
   const now = [...list.filter((r) => r.status === 'reading'), ...list.filter((r) => r.status === 'queued')];
-  const from = (r: Ref) => (r.folder ? `Папка «${r.folder}»` : 'Без папки');
+  const from = (r: Ref) => r.folder;
   return (
     <Dialog title={now.length ? `Размечено ${done.length} из ${list.length}` : `${imagesWord(list.length)} с разметкой`} onClose={onClose}>
       <div className="files">
