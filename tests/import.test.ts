@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { arenaImages, arenaSlug, forbidden, largest, pageImages, toUrl } from '@/lib/import';
+import { arenaBlock, arenaImages, arenaSlug, forbidden, largest, pageImages, toUrl } from '@/lib/import';
 import { checkUrl, isPrivate, robotsAllow } from '@/lib/net';
 import { isZip, unzipImages, wanted } from '@/lib/unzip';
 
@@ -32,6 +32,12 @@ describe('ссылки', () => {
   it('понимает канал Are.na и не путает его с блоком', () => {
     expect(arenaSlug(toUrl('are.na/charles/arena-influences'))).toBe('arena-influences');
     expect(() => arenaSlug(toUrl('https://www.are.na/block/123'))).toThrow('канал');
+    expect(arenaBlock(toUrl('https://www.are.na/block/123'))).toBe('123');
+    expect(arenaBlock(toUrl('are.na/blocks/123/'))).toBe('123');
+    expect(arenaBlock(toUrl('are.na/charles/arena-influences'))).toBeNull();
+    const link = { id: 8, type: 'Link', source: { url: 'https://site.com/a' }, image: { src: 'o', width: 10, height: 20 } };
+    expect(arenaImages([link])).toEqual([]);
+    expect(arenaImages([link], true)[0]).toMatchObject({ url: 'o', page: 'https://site.com/a' });
     expect(arenaImages([{ id: 5, type: 'Text', source: null, image: null }, { id: 7, type: 'Image', source: null, image: { src: 'o', width: 10, height: 20, small: { src: 's' }, large: { src: 'l' } } }])).toEqual([{ url: 'l', thumb: 's', page: 'https://www.are.na/block/7', width: 10, height: 20 }]);
   });
   it('не собирает там, где это запрещено правилами', () => {

@@ -1,10 +1,10 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, imagesWord, plural, refsWord } from '@/lib/client';
-import type { Found } from '@/lib/import';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
 import { AddDialog } from './AddDialog';
+import type { Batch } from './LinkImport';
 import { Masonry, src } from './bits';
 import { EditPill } from './EditPill';
 import { Panel } from './Panel';
@@ -139,7 +139,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
     }
     await enqueue(jobs);
   }, [enqueue, fail]);
-  const take = (title: string, list: Found[]) => enqueue(list.map((i) => ({ name: fileName(i.url), run: () => api<Sent>('/api/import/take', { url: i.url, page: i.page, folder: title }) })));
+  const take = (list: Batch[]) => enqueue(list.flatMap(({ title, images }) => images.map((i) => ({ name: fileName(i.url), run: () => api<Sent>('/api/import/take', { url: i.url, page: i.page, folder: title }) }))));
 
   useEffect(() => {
     let depth = 0;

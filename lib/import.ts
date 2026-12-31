@@ -32,29 +32,45 @@ export async function look(text: string): Promise<Look> {
   return on(u, 'are.na') ? arena(u) : page(u);
 }
 
-type Block = { id: number; type: string; source: { url?: string } | null; image: { src: string; width: number; height: number; small?: { src: string }; large?: { src: string } } | null };
+type Block = { id: number; type: string; state?: string; source: { url?: string } | null; image: { src: string; width: number; height: number; small?: { src: string }; large?: { src: string } } | null };
 type Contents = { meta: { total_pages: number; has_more_pages: boolean }; data: Block[] };
 
 export function arenaSlug(u: URL): string {
   const parts = u.pathname.split('/').filter(Boolean);
-  if (parts.length < 2 || ['block', 'blocks', 'editorial', 'about', 'developers', 'explore', 'search'].includes(parts[0])) throw new FetchError('Нужна ссылка на канал. Она выглядит так: are.na/имя/канал');
+  if (parts.length < 2 || ['block', 'blocks', 'editorial', 'about', 'developers', 'explore', 'search'].includes(parts[0])) throw new FetchError('Нужна ссылка на канал или блок: are.na/имя/канал или are.na/block/123');
   return parts[1] === 'channels' && parts[2] ? parts[2] : parts[1];
 }
 
-export const arenaImages = (blocks: Block[]): Found[] =>
-  blocks.flatMap((b) => (b.type === 'Image' && b.image ? [{ url: b.image.large?.src ?? b.image.src, thumb: b.image.small?.src ?? b.image.src, page: b.source?.url || `https://www.are.na/block/${b.id}`, width: b.image.width, height: b.image.height }] : []));
+/** Номер блока из ссылок вида are.na/block/123. */
+export function arenaBlock(u: URL): string | null {
+  const [a, id] = u.pathname.split('/').filter(Boolean);
+  return /^blocks?$/.test(a ?? '') && /^\d+$/.test(id ?? '') ? id : null;
+}
+
+/** Из канала берём только картинки, а у блока, который человек выбрал сам, подойдёт и превью ссылки или файла. */
+export const arenaImages = (blocks: Block[], previews = false): Found[] =>
+  blocks.flatMap((b) => ((previews || b.type === 'Image') && b.image ? [{ url: b.image.large?.src ?? b.image.src, thumb: b.image.small?.src ?? b.image.src, page: b.source?.url || `https://www.are.na/block/${b.id}`, width: b.image.width, height: b.image.height }] : []));
 
 async function arena(u: URL): Promise<Look> {
-  const slug = arenaSlug(u);
+  const id = arenaBlock(u);
+  const slug = id ? '' : arenaSlug(u);
+  const root = id ? `/v3/blocks/${id}` : `/v3/channels/${encodeURIComponent(slug)}`;
   const ask = async <T>(path: string): Promise<T> => {
     try {
-      return JSON.parse((await get(`${ARENA()}/v3/channels/${encodeURIComponent(slug)}${path}`, { max: 8_000_000, accept: 'application/json' })).body.toString()) as T;
+      return JSON.parse((await get(`${ARENA()}${root}${path}`, { max: 8_000_000, accept: 'application/json' })).body.toString()) as T;
     } catch (e) {
-      if (e instanceof FetchError && [401, 403, 404].includes(e.status)) throw new FetchError('Канал закрытый или не существует. Подойдёт любой открытый.');
+      if (e instanceof FetchError && [401, 403, 404].includes(e.status)) throw new FetchError(id ? 'Блок закрытый или не существует.' : 'Канал закрытый или не существует. Подойдёт любой открытый.');
       if (e instanceof FetchError && e.status === 429) throw new FetchError('Are.na просит подождать. Попробуй через минуту.');
       throw e instanceof FetchError ? e : new FetchError('Are.na ответила непонятно. Попробуй позже.');
     }
   };
+  if (id) {
+    const block = await ask<Block>('');
+    const images = arenaImages([block], true);
+    if (!images.length) throw new FetchError(block.state === 'processing' ? 'Are.na ещё обрабатывает этот блок. Попробуй через минуту.' : 'В этом блоке нет картинки');
+    // Отдельные блоки собираем в одну папку, иначе у каждой картинки была бы своя.
+    return { kind: 'arena', title: 'Are.na', images, more: false };
+  }
   const channel = await ask<{ title?: string }>('');
   const images: Found[] = [];
   let more = false;

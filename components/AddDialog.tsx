@@ -1,10 +1,9 @@
 'use client';
 import { useState } from 'react';
-import type { Found } from '@/lib/import';
 import { Dialog } from './bits';
-import { LinkImport } from './LinkImport';
+import { LinkImport, type Batch } from './LinkImport';
 
-type Props = { rough: boolean; onFiles: (f: File[]) => void; onTake: (title: string, list: Found[]) => void; onStart: () => Promise<unknown>; onPlugin: () => void; onClose: () => void };
+type Props = { rough: boolean; onFiles: (f: File[]) => void; onTake: (list: Batch[]) => void; onStart: () => Promise<unknown>; onPlugin: () => void; onClose: () => void };
 
 export function AddDialog({ rough, onFiles, onTake, onStart, onPlugin, onClose }: Props) {
   const [picking, setPicking] = useState(false);
