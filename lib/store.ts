@@ -48,12 +48,12 @@ const REF = `r.id, r.width, r.height, r.folder, r.source, r.type, r.scales, r.wh
 export const refsOf = (user: User) => q<Ref>(`select ${REF} from refs r where r.user_id = $1 order by r.created_at desc, r.id`, [user.id]);
 export const oneRef = async (user: User, id: string) => (await q<Ref>(`select ${REF} from refs r where r.user_id = $1 and r.id = $2`, [user.id, id]))[0];
 
-export type Collection = { id: string; name: string; placed: boolean; created_at: string; refs: string[] };
+export type Collection = { id: string; name: string; tags: string[]; placed: boolean; created_at: string; refs: string[] };
 export const collectionsOf = (user: User) =>
   q<Collection>(
-    `select c.id, c.name, c.placed_at is not null as placed, c.created_at,
+    `select c.id, c.name, c.tags, c.placed_at is not null as placed, c.created_at,
        coalesce((select array_agg(cr.ref_id::text order by cr.position) from collection_refs cr where cr.collection_id = c.id), '{}') as refs
-     from collections c where c.user_id = $1 order by c.created_at desc limit 50`, [user.id]);
+     from collections c where c.user_id = $1 order by c.created_at desc limit 200`, [user.id]);
 
 export async function library(user: User) {
   const [refs, tags, collections, [u], [eyes]] = await Promise.all([

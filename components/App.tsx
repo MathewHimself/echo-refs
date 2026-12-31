@@ -8,13 +8,14 @@ import { AddDialog, type FileRow } from './AddDialog';
 import { Masonry, src } from './bits';
 import { Panel } from './Panel';
 import { PluginDialog } from './PluginDialog';
+import { Projects } from './Projects';
 import { Tags } from './Tags';
 import { Tile } from './Tile';
 import { useLibrary } from './useLibrary';
 import { useOneTab } from './useOneTab';
 import { isZip, unzipImages } from '@/lib/unzip';
 
-type Tab = 'lib' | 'find' | 'tags';
+type Tab = 'lib' | 'find' | 'tags' | 'projects';
 type Dropped = { id: string; reason: string };
 type Shared = { tab: Tab; chip: string; sel: string[]; scales: number[]; off: string[]; dropped: Dropped[]; banned: string[] };
 type Sent = { id: string; duplicate: boolean };
@@ -198,7 +199,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
       <header className="head">
         <b>Echo refs</b>
         <nav aria-label="Разделы">
-          {([['lib', 'Библиотека'], ['tags', 'Теги']] as const).map(([k, name]) => <button key={k} aria-current={tab === k || (k === 'lib' && tab === 'find') ? 'page' : undefined} onClick={() => go(k)}>{name}</button>)}
+          {([['lib', 'Библиотека'], ['tags', 'Теги'], ['projects', 'Проекты']] as const).map(([k, name]) => <button key={k} aria-current={tab === k || (k === 'lib' && tab === 'find') ? 'page' : undefined} onClick={() => go(k)}>{name}</button>)}
         </nav>
         <button className="btn grey" onClick={() => setDialog('add')}>Добавить</button>
       </header>
@@ -257,10 +258,11 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
             </>
           )}
 
+          {tab === 'projects' && <Projects lib={lib} count={tagCount} ready={ready} act={act} say={setToast} onPlugin={connect} onAdd={() => setDialog('add')} top={() => main.current?.scrollTo(0, 0)} />}
           {tab === 'tags' && <Tags lib={lib} count={tagCount} act={act} start={start} onRename={(a, b) => { if (chip === a) setChip(b); }} />}
         </main>
 
-        {picked.length > 0 && tab !== 'tags' && (
+        {picked.length > 0 && (tab === 'lib' || tab === 'find') && (
           <Panel picked={picked} scales={scales} moved={moved} words={words} off={off} ai={lib.ai} finding={tab === 'find'}
             onScales={(s) => { setScales(s); setNote(''); setSaved(false); }}
             onWord={(w) => { setOff(off.includes(w) ? off.filter((x) => x !== w) : [...off, w]); setSaved(false); }}

@@ -102,3 +102,7 @@ create table if not exists tag_rejects (
   foreign key (user_id, tag) references tags (user_id, name) on update cascade on delete cascade
 );
 create table if not exists service_state (key text primary key, value text not null, updated_at timestamptz not null default now());
+
+-- Проект это подборка с тегами: по ним подсказываем, что ещё в него подойдёт. Подборки из поиска тегов не имеют.
+alter table collections add column if not exists tags text[] not null default '{}';
+alter table collections alter column query set default '{}';

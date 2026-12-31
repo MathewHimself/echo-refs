@@ -62,6 +62,22 @@ export function search(all: Candidate[], query: Query): Candidate[] {
   return [...first, ...rest].slice(0, LIMIT).map((x) => x.c);
 }
 
+/**
+ * Рекомендации для проекта по выбранным тегам. Сначала картинки, где совпало больше тегов, среди равных ближе к общему настроению.
+ * Если с тегами набралось мало, добираем похожие по шкалам.
+ */
+export function recommend<T extends Candidate>(all: T[], tags: string[], max = 24): T[] {
+  if (!tags.length) return [];
+  const hits = (c: T) => tags.filter((t) => c.tags.includes(t)).length;
+  const marked = all.filter((c) => hits(c) > 0);
+  if (!marked.length) return [];
+  const best = Math.max(...marked.map(hits)), mood = mean(marked.filter((c) => hits(c) === best).map((c) => c.scales));
+  const gap = (c: T) => Math.sqrt(c.scales.reduce((s, x, k) => s + (x - mood[k]) ** 2, 0) / SCALES.length);
+  const first = marked.sort((a, b) => hits(b) - hits(a) || gap(a) - gap(b));
+  const near = first.length >= 12 ? [] : all.filter((c) => !hits(c) && gap(c) <= 0.9).sort((a, b) => gap(a) - gap(b)).slice(0, 12 - first.length);
+  return [...first, ...near].slice(0, max);
+}
+
 export type Reason = { label: string; scales: number[]; note: string };
 /** Почему «не то»: предлагаем две шкалы, где картинка дальше всего от запроса, и сдвигаем запрос в обратную сторону. */
 export function reasons(scales: number[], query: number[]): Reason[] {

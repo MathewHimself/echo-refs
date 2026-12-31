@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { normalizeImage, pixelScales, sameImage } from '@/lib/pixels';
 import { toVibe, vibeSchema } from '@/lib/reading';
-import { cleanTag, commonWords, mean, reasons, search, TYPES, vibeName, type Candidate } from '@/lib/vibe';
+import { cleanTag, commonWords, mean, reasons, recommend, search, TYPES, vibeName, type Candidate } from '@/lib/vibe';
 import { pictures } from './pictures';
 
 const card = (id: string, type: string, scales: number[], ...tags: string[]): Candidate => ({ id, type, scales, tags });
@@ -93,4 +93,21 @@ describe('ответ модели', () => {
 
 it('приводит названия тегов к одному виду', () => {
   expect(cleanTag('  Для   ДИПЛОМА ')).toBe('для диплома');
+});
+
+describe('рекомендации для проекта', () => {
+  it('ставит вперёд картинки, где совпало больше тегов', () => {
+    const got = recommend(all, ['уютный', 'спокойный']).map((c) => c.id);
+    expect(new Set(got.slice(0, 3))).toEqual(new Set(['чашка', 'стена', 'пачка']));
+    expect(got).toContain('снег');
+    expect(got).not.toContain('праздник');
+  });
+  it('добирает похожие по настроению, если с тегом нашлось мало', () => {
+    const extra = [...all, card('плед', 'фото', [2, -2, 0, -1, -1, -1])];
+    expect(recommend(extra, ['уютный']).map((c) => c.id)).toContain('плед');
+  });
+  it('без тегов или без совпадений ничего не выдумывает', () => {
+    expect(recommend(all, [])).toEqual([]);
+    expect(recommend(all, ['рейв'])).toEqual([]);
+  });
 });
