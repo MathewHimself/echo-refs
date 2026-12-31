@@ -1,0 +1,13 @@
+{
+  "name": "Echo refs",
+  "id": "echo-refs-development",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["*"],
+    "reasoning": "Адрес сервиса задаёт сам человек: это может быть его компьютер или свой сервер."
+  }
+}

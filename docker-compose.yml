@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: echo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-echo}
+      POSTGRES_DB: echo
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U echo"]
+      interval: 3s
+      retries: 20
+  app:
+    build: .
+    image: echo
+    env_file: [{ path: .env, required: false }]
+    environment: &env
+      DATABASE_URL: postgres://echo:${POSTGRES_PASSWORD:-echo}@db:5432/echo
+      WORKER_INLINE: "0"
+    ports: ["3000:3000"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      retries: 20
+  worker:
+    image: echo
+    pull_policy: never
+    command: npm run worker
+    env_file: [{ path: .env, required: false }]
+    environment: *env
+    depends_on: { app: { condition: service_healthy } }
+    restart: unless-stopped
+volumes:
+  db:

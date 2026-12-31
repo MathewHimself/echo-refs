@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Geologica:wght@300;400&display=swap');
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { font: 300 15px/1.45 Geologica, Inter, system-ui, sans-serif; color: #0a0a0a; background: #fff; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid #0a0a0a; outline-offset: 2px; }
+.win { height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 12px 20px 20px; }
+nav { display: flex; gap: 20px; align-items: center; }
+nav button { height: 44px; color: #6b6b6b; }
+nav button[aria-pressed=true] { color: #0a0a0a; font-weight: 400; }
+nav .off { margin-left: auto; font-size: 13px; }
+section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; scrollbar-width: thin; }
+.mid { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+h2 { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 300; letter-spacing: -.02em; text-wrap: balance; }
+p { margin: 0; color: #595959; }
+.bad { color: #b3261e; }
+.btn { flex: none; min-height: 48px; padding: 0 20px; border-radius: 24px; background: #4fe066; font-size: 16px; font-weight: 400; }
+.btn.grey { background: #f1f1f1; font-size: 15px; font-weight: 300; }
+.btn:disabled { opacity: .5; cursor: default; }
+label.f { display: block; font-size: 14px; }
+.field { display: block; width: 100%; height: 44px; margin-top: 6px; padding: 0 16px; border: 0; border-radius: 22px; background: #f1f1f1; font-size: 15px; }
+.check { display: flex; gap: 10px; align-items: center; min-height: 28px; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: #4fe066; }
+.thumbs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.thumbs img, .set img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #e9e9e9; }
+.bar { height: 6px; border-radius: 3px; background: #ececec; margin: 8px 0; }
+.bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: #4fe066; transition: width .3s; }
+.set { flex: none; width: 100%; padding: 10px 10px 12px; border-radius: 16px; background: #f4f4f4; text-align: left; }
+.set[aria-pressed=true] { background: #0a0a0a; color: #fff; }
+.set span { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.set b { display: block; margin-top: 10px; font-size: 16px; line-height: 1.3; font-weight: 400; }
+.set small { font-size: 14px; opacity: .8; }
+.seg { display: flex; gap: 8px; }
+.seg button { flex: 1; height: 44px; border-radius: 22px; background: #f1f1f1; }
+.seg button[aria-pressed=true] { background: #0a0a0a; color: #fff; }
+</style>
+</head>
+<body>
+<div class="win">
+  <nav id="nav" hidden>
+    <button id="tabGet" aria-pressed="true">Собрать</button>
+    <button id="tabPut" aria-pressed="false">Выложить</button>
+    <button id="unlink" class="off">Отключить</button>
+  </nav>
+
+  <section id="link" hidden>
+    <div class="mid" style="gap:16px">
+      <h2>Подключи библиотеку</h2>
+      <p>Адрес и ключ лежат на сайте: Добавить, Собрать прямо из Figma плагином.</p>
+      <label class="f">Адрес сервиса<input class="field" id="url" value="http://localhost:3000" spellcheck="false"></label>
+      <label class="f">Ключ<input class="field" id="key" placeholder="echo_…" spellcheck="false" autocomplete="off"></label>
+      <p id="linkBad" class="bad" role="alert" hidden></p>
+    </div>
+    <button class="btn" id="connect">Подключить</button>
+  </section>
+
+  <section id="empty" hidden>
+    <div class="mid"><h2>Выдели картинки на холсте</h2><p>Подойдут фреймы, группы и секции: картинки внутри я найду.</p></div>
+    <button class="btn grey" id="all">Выделить всё на странице</button>
+  </section>
+
+  <section id="pick" hidden>
+    <div class="scroll">
+      <h2 id="pickTitle"></h2>
+      <div class="thumbs" id="thumbs"></div>
+      <label class="f">Папка<input class="field" id="folder" maxlength="60"></label>
+      <div>
+        <label class="check"><input type="checkbox" id="skip" checked>Пропускать то, что уже есть</label>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="whole">Брать фреймы целиком</label>
+      </div>
+    </div>
+    <button class="btn" id="collect"></button>
+  </section>
+
+  <section id="sending" hidden>
+    <div class="mid" role="status"><h2 id="sendTitle"></h2><div class="bar"><i id="bar"></i></div><p>Не закрывай окно, пока картинки уходят.</p></div>
+    <button class="btn grey" id="stop">Остановить</button>
+  </section>
+
+  <section id="done" hidden>
+    <div class="mid" role="status"><h2 id="doneTitle"></h2><p id="doneText"></p></div>
+    <button class="btn" id="open">Открыть библиотеку</button>
+    <button class="btn grey" id="again">Собрать ещё</button>
+  </section>
+
+  <section id="put" hidden>
+    <div class="scroll">
+      <div id="sets" style="display:grid;gap:12px"></div>
+      <div class="seg" id="modes"><button data-mode="type" aria-pressed="true">По областям</button><button data-mode="grid" aria-pressed="false">Сеткой</button></div>
+      <label class="check"><input type="checkbox" id="captions" checked>Подписать, чем создан вайб</label>
+      <p id="putNote" role="status" hidden></p>
+    </div>
+    <button class="btn" id="place"></button>
+  </section>
+
+  <section id="noSets" hidden>
+    <div class="mid"><h2 id="noTitle">Подборок пока нет</h2><p id="noText">Собери её на сайте и нажми «Отправить в Figma».</p></div>
+    <button class="btn" id="site">Открыть сайт</button>
+    <button class="btn grey" id="reload">Проверить ещё раз</button>
+  </section>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const tell = (m) => parent.postMessage({ pluginMessage: m }, '*');
+const plural = (n, a, b, c) => { const x = n % 10, y = n % 100; return x === 1 && y !== 11 ? a : x >= 2 && x <= 4 && (y < 12 || y > 14) ? b : c; };
+const pics = (n) => `${n} ${plural(n, 'картинка', 'картинки', 'картинок')}`;
+let link = null, tab = 'get', phase = 'pick', count = 0, full = false, sets = [], chosen = '', mode = 'type', stopped = false, waiting = {};
+
+const SCREENS = ['link', 'empty', 'pick', 'sending', 'done', 'put', 'noSets'];
+function show() {
+  const now = !link ? 'link' : tab === 'put' ? (sets.length ? 'put' : 'noSets') : phase !== 'pick' ? phase : count ? 'pick' : 'empty';
+  SCREENS.forEach((s) => { $(s).hidden = s !== now; });
+  $('nav').hidden = !link || phase === 'sending';
+  $('tabGet').setAttribute('aria-pressed', tab === 'get');
+  $('tabPut').setAttribute('aria-pressed', tab === 'put');
+  $('pickTitle').textContent = full ? `Беру первые ${count}` : `${plural(count, 'Выбрана', 'Выбрано', 'Выбрано')} ${pics(count)}`;
+  $('collect').textContent = `Собрать ${count}`;
+}
+
+async function call(path, options = {}, as = 'json') {
+  let res;
+  try {
+    res = await fetch(link.url + path, { ...options, headers: { authorization: `Bearer ${link.key}`, ...options.headers } });
+  } catch (e) {
+    throw new Error('Сервис не отвечает. Проверь, что он запущен и адрес верный.');
+  }
+  if (as === 'bytes' && res.ok) return new Uint8Array(await res.arrayBuffer());
+  const out = await res.json().catch(() => null);
+  if (!res.ok || !out) { const err = new Error((out && out.error) || 'По этому адресу отвечает не Echo refs.'); err.status = res.status; throw err; }
+  return out;
+}
+
+function leave(message) {
+  link = null; tab = 'get'; phase = 'pick'; tell({ type: 'link', link: null });
+  $('key').value = ''; $('linkBad').textContent = message || ''; $('linkBad').hidden = !message; show();
+}
+async function connect(next, quiet) {
+  link = next;
+  try {
+    await loadSets();
+    tell({ type: 'link', link });
+    $('linkBad').hidden = true;
+  } catch (e) {
+    // Сервис мог просто быть выключен: ключ не забываем, если он уже работал.
+    if (quiet && e.status !== 401) { show(); return; }
+    leave(e.message);
+  }
+  show();
+}
+$('connect').onclick = async () => {
+  let url = $('url').value.trim().replace(/\/+$/, '');
+  if (url && !/^https?:\/\//.test(url)) url = (/^(localhost|127\.)/.test(url) ? 'http://' : 'https://') + url;
+  const key = $('key').value.trim();
+  if (!url || !key) { $('linkBad').textContent = 'Нужны и адрес, и ключ.'; $('linkBad').hidden = false; return; }
+  $('connect').disabled = true;
+  await connect({ url, key });
+  $('connect').disabled = false;
+};
+$('unlink').onclick = () => leave('');
+
+// Собрать
+const ask = (index) => new Promise((ok) => { waiting[index] = ok; tell({ type: 'export', index }); });
+$('collect').onclick = async () => {
+  phase = 'sending'; stopped = false;
+  let added = 0, twins = 0, missed = 0, sent = 0, total = count, error = '';
+  const progress = () => { $('sendTitle').textContent = `Отправляю ${Math.min(sent + 1, total)} из ${total}`; $('bar').style.width = `${total ? (sent / total) * 100 : 0}%`; };
+  progress(); show();
+  const folder = $('folder').value, keep = !$('skip').checked;
+  const one = async (index) => {
+    const got = await ask(index);
+    if (index === 0) total = got.total;
+    if (!got.bytes) missed++;
+    else {
+      const form = new FormData();
+      form.append('file', new Blob([got.bytes], { type: 'image/jpeg' }), `figma-${index + 1}.jpg`);
+      form.append('folder', folder);
+      if (keep) form.append('duplicates', 'keep');
+      try { (await call('/api/plugin/refs', { method: 'POST', body: form })).duplicate ? twins++ : added++; }
+      catch (e) { missed++; error = e.message; if (!e.status || e.status === 401 || e.status === 409) stopped = true; } // дальше будет то же самое
+    }
+    sent++; progress();
+  };
+  if (total) await one(0);
+  let next = 1;
+  const line = async () => { while (next < total && !stopped) await one(next++); };
+  await Promise.all([line(), line(), line()]);
+  $('doneTitle').textContent = added ? `${pics(added)} в библиотеке` : twins && !missed ? 'Всё уже было в библиотеке' : 'Ничего не добавилось';
+  $('doneText').textContent = [
+    twins && added ? `Ещё ${twins} ${plural(twins, 'пропущена', 'пропущены', 'пропущено')}: ${twins === 1 ? 'она там уже есть' : 'они там уже есть'}.` : '',
+    missed ? `Не получилось: ${pics(missed)}.` : '', error,
+    stopped && !error ? 'Остановил по твоей просьбе.' : '',
+    added ? 'Вайб считаю на сервере, окно можно закрыть.' : '',
+  ].filter(Boolean).join(' ');
+  phase = 'done'; show();
+};
+$('stop').onclick = () => { stopped = true; $('sendTitle').textContent = 'Заканчиваю начатое'; };
+$('again').onclick = () => { phase = 'pick'; show(); };
+$('all').onclick = () => tell({ type: 'all' });
+$('whole').onchange = (e) => tell({ type: 'whole', value: e.target.checked });
+$('open').onclick = $('site').onclick = () => window.open(link.url, '_blank');
+
+// Выложить
+const shots = new Map();
+const shot = async (id) => { if (!shots.has(id)) shots.set(id, URL.createObjectURL(new Blob([await call(`/api/plugin/images/${id}`, {}, 'bytes')], { type: 'image/jpeg' }))); return shots.get(id); };
+async function loadSets() {
+  sets = (await call('/api/plugin/state')).collections;
+  if (!sets.some((s) => s.id === chosen)) chosen = sets.length ? sets[0].id : '';
+  draw();
+}
+function draw() {
+  $('sets').replaceChildren(...sets.map((s) => {
+    const b = document.createElement('button'), row = document.createElement('span'), name = document.createElement('b'), meta = document.createElement('small');
+    b.className = 'set'; b.setAttribute('aria-pressed', s.id === chosen);
+    for (const i of s.items.slice(0, 4)) { const img = document.createElement('img'); img.alt = ''; row.append(img); shot(i.id).then((u) => { img.src = u; }, () => {}); }
+    name.textContent = s.name; meta.textContent = pics(s.items.length) + (s.placed ? ', уже выкладывал' : '');
+    b.append(row, name, meta);
+    b.onclick = () => { chosen = s.id; $('putNote').hidden = true; draw(); };
+    return b;
+  }));
+  const s = sets.find((x) => x.id === chosen);
+  $('place').textContent = s ? `Выложить ${s.items.length} на холст` : 'Выложить';
+}
+async function openPut() {
+  tab = 'put'; $('putNote').hidden = true;
+  try { await loadSets(); $('noTitle').textContent = 'Подборок пока нет'; $('noText').textContent = 'Собери её на сайте и нажми «Отправить в Figma».'; }
+  catch (e) { if (e.status === 401) return leave(e.message); sets = []; $('noTitle').textContent = 'Подборки не загрузились'; $('noText').textContent = e.message; }
+  show();
+}
+$('tabGet').onclick = () => { tab = 'get'; show(); };
+$('tabPut').onclick = $('reload').onclick = openPut;
+$('modes').onclick = (e) => { if (!e.target.dataset.mode) return; mode = e.target.dataset.mode; [...$('modes').children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode)); };
+const say = (text, bad) => { $('putNote').textContent = text; $('putNote').className = bad ? 'bad' : ''; $('putNote').hidden = !text; $('place').disabled = false; draw(); };
+$('place').onclick = async () => {
+  const s = sets.find((x) => x.id === chosen);
+  $('place').disabled = true; $('place').textContent = 'Выкладываю';
+  try {
+    const items = await Promise.all(s.items.map(async (i) => ({ kind: i.type, why: i.why, width: i.width, height: i.height, bytes: await call(`/api/plugin/images/${i.id}?full`, {}, 'bytes') })));
+    tell({ type: 'place', name: s.name, items, mode, captions: $('captions').checked });
+  } catch (e) { say(e.message, true); }
+};
+
+onmessage = (e) => {
+  const m = e.data.pluginMessage;
+  if (!m) return;
+  if (m.type === 'init') { $('folder').value = m.file; if (m.saved) { $('url').value = m.saved.url; void connect(m.saved, true); } else show(); }
+  else if (m.type === 'selection') { count = m.count; full = m.full; $('thumbs').replaceChildren(); if (phase === 'done' && count) phase = 'pick'; if (phase !== 'sending') show(); }
+  else if (m.type === 'thumbs') $('thumbs').replaceChildren(...m.thumbs.map((b) => { const i = document.createElement('img'); i.alt = ''; i.src = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })); return i; }));
+  else if (m.type === 'exported') { const f = waiting[m.index]; delete waiting[m.index]; if (f) f(m); }
+  else if (m.type === 'placed') { const s = sets.find((x) => x.id === chosen); s.placed = true; say('Готово, подборка на холсте.'); call(`/api/plugin/collections/${s.id}/placed`, { method: 'POST' }).catch(() => {}); }
+  else if (m.type === 'failed') say(`Не получилось: ${m.message}`, true);
+};
+tell({ type: 'ready' });
+</script>
+</body>
+</html>
