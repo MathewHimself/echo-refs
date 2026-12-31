@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, imagesWord, refsWord } from '@/lib/client';
+import { api, refsWord } from '@/lib/client';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
 import { AddDialog, type FileRow } from './AddDialog';
@@ -61,6 +61,7 @@ export function App({ initial }: { initial: Library | null }) {
   const choose = (ids: string[]) => {
     setSel(ids); setScales(mean(ids.flatMap((id) => by.get(id)?.scales ? [by.get(id)!.scales] : [])));
     setOff([]); setDropped([]); setBanned([]); setNote(''); setAsking(''); setSaved(false); setFound(null);
+    if (!ids.length) setTab((t) => (t === 'find' ? 'lib' : t));
   };
   // Картинку удалили или она ещё размечалась, когда её выбрали.
   useEffect(() => { if (sel.some((id) => !by.has(id))) choose(sel.filter((id) => by.has(id))); }); // eslint-disable-line
@@ -139,7 +140,7 @@ export function App({ initial }: { initial: Library | null }) {
       <header className="head">
         <b>Echo refs</b>
         <nav aria-label="Разделы">
-          {([['lib', 'Библиотека'], ['find', 'Подборка'], ['tags', 'Теги']] as const).map(([k, name]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}>{name}</button>)}
+          {([['lib', 'Библиотека'], ['tags', 'Теги']] as const).map(([k, name]) => <button key={k} aria-current={tab === k || (k === 'lib' && tab === 'find') ? 'page' : undefined} onClick={() => go(k)}>{name}</button>)}
         </nav>
         <button className="btn grey" onClick={() => setDialog('add')}>Добавить</button>
       </header>
@@ -181,8 +182,9 @@ export function App({ initial }: { initial: Library | null }) {
             </div>
           ))}
 
-          {tab === 'find' && (sel.length ? (
+          {tab === 'find' && (
             <>
+              <button className="link" onClick={() => go('lib')}>Назад в библиотеку</button>
               <div className="top">
                 <div>
                   <h1>{found === null ? 'Ищу похожие' : results.length ? `${refsWord(results.length)} с тем же ощущением` : 'Похожих не нашлось'}</h1>
@@ -204,28 +206,7 @@ export function App({ initial }: { initial: Library | null }) {
                 )}
               </Masonry>
             </>
-          ) : lib.collections.length ? (
-            <>
-              <h1>Твои подборки</h1>
-              <p className="lead">Их видно в плагине Figma. Новая соберётся из картинок, которые ты отметишь в библиотеке.</p>
-              <div className="sets">
-                {lib.collections.map((c) => (
-                  <div className="set" key={c.id}>
-                    <div className="four">{c.refs.slice(0, 4).map((id) => <img key={id} src={src(id)} alt="" loading="lazy" />)}</div>
-                    <h2>{c.name}</h2>
-                    <p className="soft small">{imagesWord(c.refs.length)}{c.placed ? ', уже в Figma' : ''}</p>
-                    <button className="link" onClick={() => act(() => api(`/api/collections/${c.id}`, undefined, 'DELETE'))}>Удалить</button>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <h1>Подборки пока нет</h1>
-              <p className="lead" style={{ marginBottom: 24 }}>Она соберётся из картинок, которые ты отметишь в библиотеке.</p>
-              <button className="btn" onClick={() => go('lib')}>Выбрать картинки</button>
-            </>
-          ))}
+          )}
 
           {tab === 'tags' && <Tags lib={lib} count={tagCount} act={act} start={start} onRename={(a, b) => { if (chip === a) setChip(b); }} />}
         </main>
