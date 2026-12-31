@@ -26,6 +26,14 @@ button:disabled { cursor: default; opacity: .5; }
 .pill { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 20px; background: var(--field); font-size: 14px; }
 .pill span { opacity: .7; }
 .pill.on { background: var(--ink); color: #fff; }
+.pilled { position: relative; display: inline-flex; }
+.pilled .pill > span { min-width: 16px; text-align: right; }
+.pilled .pen { position: absolute; right: 6px; top: 0; width: 32px; height: 100%; display: grid; place-items: center; opacity: 0; pointer-events: none; }
+.pilled.on .pen { color: #fff; }
+.pilled:hover .pen, .pilled .pen:focus-visible { opacity: 1; pointer-events: auto; }
+.pilled:hover .pill > span, .pilled:has(.pen:focus-visible) .pill > span { visibility: hidden; }
+@media (hover: none) { .pilled.on .pen { opacity: 1; pointer-events: auto; } .pilled.on .pill > span { visibility: hidden; } }
+.pill.edit { width: 240px; max-width: 100%; border: 0; background: #fff; box-shadow: 0 0 0 2px var(--ink); outline: 0; }
 .pill.low { min-height: 36px; padding: 0 14px; }
 .pill.off { background: #e4e4e4; color: var(--soft); }
 .field { width: 100%; min-width: 0; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--field); font-size: 15px; }
