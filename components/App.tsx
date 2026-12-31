@@ -5,16 +5,16 @@ import type { Found } from '@/lib/import';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
 import { AddDialog, type FileRow } from './AddDialog';
-import { Masonry, src, Tick } from './bits';
+import { Masonry, src } from './bits';
 import { Panel } from './Panel';
 import { PluginDialog } from './PluginDialog';
 import { Tags } from './Tags';
+import { Tile } from './Tile';
+import { useLibrary } from './useLibrary';
 import { useOneTab } from './useOneTab';
 import { isZip, unzipImages } from '@/lib/unzip';
 
 type Tab = 'lib' | 'find' | 'tags';
-/** Сколько картинок показываем в группе, пока её не раскрыли. */
-const GROUP = 12;
 type Dropped = { id: string; reason: string };
 type Shared = { tab: Tab; chip: string; sel: string[]; scales: number[]; off: string[]; dropped: Dropped[]; banned: string[] };
 type Sent = { id: string; duplicate: boolean };
@@ -23,10 +23,8 @@ const fileName = (url: string) => { try { return decodeURIComponent(new URL(url)
 const EMPTY: Library = { refs: [], tags: [], collections: [], plugin: false, ai: false, eyes: 'loading' };
 
 export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
-  const [lib, setLib] = useState(initial ?? { ...EMPTY, ai });
   const [tab, setTab] = useState<Tab>('lib');
   const [chip, setChip] = useState('');
-  const [sorted, setSorted] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
   const [scales, setScales] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [off, setOff] = useState<string[]>([]);
@@ -42,32 +40,27 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState(false);
   const main = useRef<HTMLElement>(null);
+  const { lib, refresh, refreshSoon, pending } = useLibrary(initial ?? { ...EMPTY, ai }, Boolean(initial), dialog === 'plugin');
 
   const by = useMemo(() => new Map(lib.refs.map((r) => [r.id, r])), [lib.refs]);
   const picked = useMemo(() => sel.flatMap((id) => by.get(id) ?? []), [sel, by]);
   const words = useMemo(() => commonWords(picked.map((r) => r.tags)), [picked]);
   const read = useMemo(() => mean(picked.map((r) => r.scales)), [picked]);
   const moved = read.some((x, k) => Math.abs(x - scales[k]) > 0.01);
-  const pending = lib.refs.some((r) => r.status !== 'ready');
 
   const fail = useCallback((e: unknown) => setToast((e as Error).message), []);
-  const refresh = useCallback(async () => setLib(await api<Library>('/api/library')), []);
   /** Действие с сервером: показывает ошибку и в любом случае обновляет данные. */
   const act = useCallback(async (run: () => Promise<unknown>) => {
     try { await run(); return true; } catch (e) { fail(e); return false; } finally { await refresh().catch(() => {}); }
   }, [fail, refresh]);
 
-  // Плагин добавляет картинки сам, поэтому обновляемся и при возвращении на вкладку.
-  useEffect(() => {
-    if (!initial && !lib.tags.length) return;
-    const onFocus = () => void refresh().catch(() => {});
-    window.addEventListener('focus', onFocus);
-    const t = setInterval(onFocus, pending ? 1500 : dialog === 'plugin' ? 3000 : 20000);
-    return () => { window.removeEventListener('focus', onFocus); clearInterval(t); };
-  }, [pending, dialog, refresh, initial, lib.tags.length]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 6000); return () => clearTimeout(t); }, [toast]);
 
-  const go = (t: Tab) => { setTab(t); setAsking(''); main.current?.scrollTo(0, 0); };
+  // Показываем только размеченные. Новые встают в конец, чтобы картинки не прыгали из-под курсора; порядок обновится с перезагрузкой.
+  const line = useRef<string[]>([]);
+  const [order, redraw] = useState(0);
+  function reorder() { line.current = []; redraw((x) => x + 1); }
+  const go = (t: Tab) => { if (t === 'lib' && !sel.length) reorder(); setTab(t); setAsking(''); main.current?.scrollTo(0, 0); };
   const choose = (ids: string[]) => {
     setSel(ids); setScales(mean(ids.flatMap((id) => by.get(id)?.scales ? [by.get(id)!.scales] : [])));
     setOff([]); setDropped([]); setBanned([]); setNote(''); setAsking(''); setSaved(false); setFound(null);
@@ -96,10 +89,10 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
       api<{ ids: string[] }>('/api/search', query).then((r) => live && setFound(r.ids)).catch((e) => { if (live) { fail(e); setFound((f) => f ?? []); } });
     }, found ? 180 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [tab, queryKey, pending]); // eslint-disable-line
+  }, [tab, queryKey, pending === 0]); // eslint-disable-line
 
   const start = () => api('/api/session', {});
-  /** Общая очередь: файлы и картинки по ссылке идут по три сразу, сбой одной не мешает остальным. */
+  /** Общая очередь: файлы и картинки по ссылке идут по две сразу, сбой одной не мешает остальным. */
   const enqueue = useCallback(async (list: Job[]) => {
     if (!list.length) return;
     setDialog('add');
@@ -116,11 +109,12 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
           const r = await list[i].run();
           set(key, { state: 'done', id: r.id, duplicate: r.duplicate });
         } catch (e) { set(key, { state: 'bad', error: (e as Error).message }); }
-        void refresh().catch(() => {});
+        refreshSoon();
       }
     };
-    await Promise.all([line(), line(), line()]);
-  }, [refresh]);
+    // Двух линий хватает: сеть не простаивает, а сервер успевает отвечать страницам.
+    await Promise.all([line(), line()]);
+  }, [refreshSoon]);
 
   const upload = useCallback(async (list: File[]) => {
     const jobs: Job[] = [];
@@ -150,7 +144,6 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
     return () => { window.removeEventListener('dragenter', enter); window.removeEventListener('dragleave', leave); window.removeEventListener('dragover', hold); window.removeEventListener('drop', drop); window.removeEventListener('paste', paste); };
   }, [upload]);
 
-  const demo = async () => { setBusy(true); await act(async () => { await start(); await api('/api/demo', {}); }); setBusy(false); };
   const connect = async () => { try { await start(); setDialog('plugin'); } catch (e) { fail(e); } };
   const send = async () => {
     setBusy(true);
@@ -158,10 +151,18 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
     setBusy(false);
   };
 
-  const folders = useMemo(() => { const m = new Map<string, number>(); lib.refs.forEach((r) => r.folder && m.set(r.folder, (m.get(r.folder) ?? 0) + 1)); return [...m]; }, [lib.refs]);
-  const tagCount = useMemo(() => { const m = new Map<string, number>(); lib.refs.forEach((r) => r.tags.forEach((t) => m.set(t, (m.get(t) ?? 0) + 1))); return m; }, [lib.refs]);
+  const ready = useMemo(() => {
+    const now = new Map(lib.refs.flatMap((r) => (r.status === 'ready' ? [[r.id, r] as const] : [])));
+    const kept = line.current.filter((id) => now.has(id)), had = new Set(kept);
+    line.current = [...kept, ...[...now.keys()].filter((id) => !had.has(id))];
+    return line.current.map((id) => now.get(id)!);
+  }, [lib.refs, order]);
+  /** Новые наверх: когда человек сам открыл библиотеку или когда разметка закончилась, а выбирать ещё не начали. */
+  useEffect(() => { if (pending === 0 && !sel.length) reorder(); }, [pending === 0]); // eslint-disable-line
+  const folders = useMemo(() => { const m = new Map<string, number>(); ready.forEach((r) => r.folder && m.set(r.folder, (m.get(r.folder) ?? 0) + 1)); return [...m]; }, [ready]);
+  const tagCount = useMemo(() => { const m = new Map<string, number>(); ready.forEach((r) => r.tags.forEach((t) => m.set(t, (m.get(t) ?? 0) + 1))); return m; }, [ready]);
   const topTags = lib.tags.filter((t) => tagCount.has(t.name)).sort((a, b) => tagCount.get(b.name)! - tagCount.get(a.name)!).slice(0, 9);
-  const shown = chip[0] === '@' ? lib.refs.filter((r) => r.folder === chip.slice(1)) : chip ? lib.refs.filter((r) => r.tags.includes(chip)) : lib.refs;
+  const shown = chip[0] === '@' ? ready.filter((r) => r.folder === chip.slice(1)) : chip ? ready.filter((r) => r.tags.includes(chip)) : ready;
   const results = (found ?? []).flatMap((id) => by.get(id) ?? []);
   const types = [...new Set(results.flatMap((r) => r.type ?? []))].slice(0, 4);
 
@@ -171,19 +172,18 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
       : { label: 'просто не то', run: () => { setDropped([...dropped, { id: r.id, reason: 'просто не то' }]); setNote('Убрал эту картинку.'); } },
   ];
 
-  const tile = (r: Ref) => {
-    const on = sel.includes(r.id), ready = r.status === 'ready';
-    return (
-      <button className={`tile${on ? ' on' : ''}`} aria-pressed={on} disabled={!ready} aria-label={r.why ? `${capital(r.type ?? 'картинка')}: ${r.why}` : 'Картинка размечается'} onClick={() => choose(on ? sel.filter((x) => x !== r.id) : [...sel, r.id].slice(-4))}>
-        <img src={src(r.id)} width={r.width} height={r.height} alt="" loading="lazy" />
-        {on && <Tick />}
-        {!ready && <span className="state">Считываю вайб</span>}
-      </button>
-    );
+  // Обработчик один на всю жизнь страницы, иначе каждая отметка перерисовывала бы все картинки.
+  const pick = useRef<(id: string, range: boolean) => void>(() => {});
+  const anchor = useRef('');
+  pick.current = (id, range) => {
+    const ids = shown.map((r) => r.id), from = ids.indexOf(anchor.current), to = ids.indexOf(id);
+    if (range && from >= 0) choose([...new Set([...sel, ...ids.slice(Math.min(from, to), Math.max(from, to) + 1)])]);
+    else choose(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+    anchor.current = id;
   };
+  const onPick = useCallback((id: string, range: boolean) => pick.current(id, range), []);
+  const allOn = shown.length > 0 && shown.every((r) => sel.includes(r.id));
   const quick = lib.refs.filter((r) => r.method === 'local' || r.method === 'pixels').length;
-  // Картинка стоит в каждой группе, тег которой носит: у неё их обычно два-три.
-  const groups = sorted ? [...lib.tags.map((t) => ({ name: t.name, items: lib.refs.filter((r) => r.tags.includes(t.name)) })), { name: '', items: lib.refs.filter((r) => !r.tags.length) }].filter((g) => g.items.length).sort((a, b) => Number(!a.name) - Number(!b.name) || b.items.length - a.items.length) : [];
 
   if (away) return (
     <main className="alone">
@@ -207,30 +207,18 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         <main className="main" ref={main}>
           {tab === 'lib' && (lib.refs.length ? (
             <>
-              <div className="top" style={{ marginBottom: 0 }}>
-                <div>
-                  <h1>{refsWord(lib.refs.length)}</h1>
-                  <p className="lead">Выбери две-три картинки с нужным ощущением, и я найду остальные.</p>
-                </div>
-                <div className="row" role="group" aria-label="Вид библиотеки">
-                  <button className={`pill${sorted ? '' : ' on'}`} aria-pressed={!sorted} onClick={() => setSorted(false)}>Все вместе</button>
-                  <button className={`pill${sorted ? ' on' : ''}`} aria-pressed={sorted} onClick={() => setSorted(true)}>По тегам</button>
-                </div>
-              </div>
+              <h1>{refsWord(ready.length)}</h1>
+              <p className="lead">Выбери две-три картинки с нужным ощущением, и я найду остальные.</p>
+              {pending > 0 && <p className="working" role="status"><i style={{ width: `${(ready.length / lib.refs.length) * 100}%` }} /><span>Размечаю в фоне, {plural(pending, 'осталась', 'осталось', 'осталось')} {imagesWord(pending)}. Готовые уже можно выбирать.</span></p>}
               {lib.eyes === 'loading' && !lib.ai && <p className="lead small" role="status">Скачиваю модель, 94 МБ. Пока размечаю по цвету и фактуре, потом перечитаю сам.</p>}
-              {lib.ai && quick > 0 && !pending && <p className="lead small">{imagesWord(quick)} {plural(quick, 'размечена', 'размечены', 'размечено')} быстрой моделью. <button className="link" style={{ minHeight: 0 }} onClick={() => act(() => api('/api/reread', {}))}>Перечитать большой</button></p>}
+              {lib.ai && quick > 0 && pending === 0 && <p className="lead small">{imagesWord(quick)} {plural(quick, 'размечена', 'размечены', 'размечено')} быстрой моделью. <button className="link" style={{ minHeight: 0 }} onClick={() => act(() => api('/api/reread', {}))}>Перечитать большой</button></p>}
               <div className="chips">
-                <button className={`pill${chip ? '' : ' on'}`} aria-pressed={!chip} onClick={() => setChip('')}>Все<span>{lib.refs.length}</span></button>
+                <button className={`pill${chip ? '' : ' on'}`} aria-pressed={!chip} onClick={() => setChip('')}>Все<span>{ready.length}</span></button>
                 {folders.map(([f, n]) => <button key={f} className={`pill${chip === '@' + f ? ' on' : ''}`} aria-pressed={chip === '@' + f} onClick={() => setChip('@' + f)}>Папка «{f}»<span>{n}</span></button>)}
                 {topTags.map((t) => <button key={t.name} className={`pill${chip === t.name ? ' on' : ''}`} aria-pressed={chip === t.name} onClick={() => setChip(t.name)}>{t.name}<span>{tagCount.get(t.name)}</span></button>)}
               </div>
-              {sorted && !chip ? groups.map((g) => (
-                <section key={g.name} className="group">
-                  <h2>{g.name ? capital(g.name) : 'Без тега'} <span className="soft">{g.items.length}</span></h2>
-                  <Masonry items={g.items.slice(0, GROUP)} target={210}>{tile}</Masonry>
-                  {g.items.length > GROUP && g.name && <button className="link" onClick={() => { setChip(g.name); main.current?.scrollTo(0, 0); }}>Показать все {g.items.length}</button>}
-                </section>
-              )) : shown.length ? <Masonry items={shown} target={210}>{tile}</Masonry> : <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p>}
+              {shown.length > 1 && <button className="link" style={{ minHeight: 0, marginBottom: 14 }} onClick={() => choose(allOn ? [] : [...new Set([...sel, ...shown.map((r) => r.id)])])}>{allOn ? 'Снять выделение' : `Выделить все ${shown.length}`}</button>}
+              {shown.length ? <Masonry items={shown} target={210}>{(r) => <Tile r={r} on={sel.includes(r.id)} onPick={onPick} />}</Masonry> : (chip ? <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p> : null)}
             </>
           ) : (
             <div style={{ maxWidth: 620 }}>
@@ -238,7 +226,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
               <p className="lead">Считываю вайб картинки: тепло, громкость, фактуру, эпоху. Для сайта кофейни подойдёт и обложка пластинки, если ощущение то же.</p>
               <div className="row" style={{ marginTop: 28 }}>
                 <button className="btn big" onClick={() => setDialog('add')}>Добавить картинки</button>
-                <button className="btn big grey" disabled={busy} onClick={demo}>{busy ? 'Готовлю пример' : 'Посмотреть на примере'}</button>
+                <button className="btn big grey" onClick={connect}>Собрать из Figma</button>
               </div>
             </div>
           ))}
@@ -280,7 +268,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
             onReset={() => { setScales(read); setOff([]); setDropped([]); setBanned([]); setNote(''); setSaved(false); }}
             onSave={() => act(() => api(`/api/refs/${picked[0].id}`, { scales }, 'PATCH'))}
             onReread={() => { const id = picked[0].id; choose([]); void act(() => api(`/api/refs/${id}/reread`, {})); }}
-            onDelete={() => { const id = picked[0].id; choose([]); void act(() => api(`/api/refs/${id}`, undefined, 'DELETE')); }} />
+            onDelete={() => { const ids = sel; choose([]); void act(async () => { const { deleted } = await api<{ deleted: number }>('/api/refs', { ids }, 'DELETE'); setToast(`${plural(deleted, 'Удалена', 'Удалено', 'Удалено')} ${imagesWord(deleted)}`); }); }} />
         )}
       </div>
 

@@ -84,7 +84,37 @@ function freeSpot(frame) {
   return { x: Math.round(Math.max(...others.map((n) => n.x + n.width)) + 200), y: Math.round(Math.min(...others.map((n) => n.y))) };
 }
 
-async function place({ name, items, mode, captions }) {
+const W = 280, PER_ROW = 4;
+function picture(i) {
+  const pic = figma.createRectangle();
+  pic.name = i.why || 'Референс';
+  pic.resize(W, Math.max(1, Math.round((W * i.height) / i.width)));
+  pic.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: figma.createImage(i.bytes).hash }];
+  return pic;
+}
+
+/** Просто картинки на холсте: без фреймов, автолейаутов и подписей. Кладём в колонки, чтобы не перекрывались. */
+function scatter(items) {
+  const at = freeSpot(null), heights = Array(PER_ROW).fill(0), made = [];
+  try {
+    for (const i of items) {
+      const pic = picture(i);
+      made.push(pic);
+      const col = heights.indexOf(Math.min(...heights));
+      pic.x = at.x + col * (W + GAP);
+      pic.y = at.y + heights[col];
+      heights[col] += pic.height + GAP;
+    }
+  } catch (e) {
+    made.forEach((n) => n.remove());
+    throw e;
+  }
+  figma.currentPage.selection = made;
+  figma.viewport.scrollAndZoomIntoView(made);
+}
+
+async function place({ name, items, loose, byType, captions }) {
+  if (loose) return scatter(items);
   await figma.loadFontAsync(FONT);
   const root = stack('VERTICAL', `Echo refs: ${name}`, 48);
   root.paddingTop = root.paddingBottom = root.paddingLeft = root.paddingRight = 64;
@@ -93,10 +123,9 @@ async function place({ name, items, mode, captions }) {
     root.appendChild(label(name, 40, 0.04));
     const groups = new Map();
     for (const i of items) {
-      const key = mode === 'type' ? TITLES[i.kind] || 'Разное' : '';
+      const key = byType ? TITLES[i.kind] || 'Разное' : '';
       groups.set(key, [...(groups.get(key) || []), i]);
     }
-    const W = 280, PER_ROW = 4;
     for (const [title, list] of groups) {
       const group = stack('VERTICAL', title || 'Референсы', 16);
       if (title) group.appendChild(label(title, 20, 0.35));
@@ -104,11 +133,7 @@ async function place({ name, items, mode, captions }) {
         const row = stack('HORIZONTAL', 'Ряд', GAP);
         for (const i of list.slice(k, k + PER_ROW)) {
           const card = stack('VERTICAL', i.why || 'Референс', 10);
-          const pic = figma.createRectangle();
-          pic.name = i.why || 'Референс';
-          pic.resize(W, Math.max(1, Math.round((W * i.height) / i.width)));
-          pic.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: figma.createImage(i.bytes).hash }];
-          card.appendChild(pic);
+          card.appendChild(picture(i));
           if (captions && i.why) card.appendChild(label(i.why, 14, 0.35, W));
           row.appendChild(card);
         }

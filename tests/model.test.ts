@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import demo from '@/data/demo/demo.json';
 import raw from '@/data/heads.json';
 import { DIM, pack, see, unit, unpack } from '@/lib/eyes';
 import { describe as read, learnTag } from '@/lib/heads';
 import { DEFAULT_TAGS, SCALES, TYPES } from '@/lib/vibe';
+import { pictures } from './pictures';
 
 const rnd = (seed: number) => { let s = seed; return unit(Array.from({ length: DIM }, () => ((s = (s * 16807) % 2147483647) / 2147483647) - 0.5)); };
 const near = (v: Float32Array, seed: number, k: number) => { const n = rnd(seed); return unit(v.map((x, i) => x + n[i] * k)); };
@@ -40,15 +40,12 @@ describe('встроенная модель', () => {
 
 // Сама модель весит 94 МБ, поэтому проверяем её, только если она уже скачана.
 const dir = process.env.MODEL_DIR || 'data/models';
-describe.skipIf(!existsSync(dir) || !readdirSync(dir).some((f) => f.endsWith('.onnx')))('на картинках из примера', () => {
-  it('отличает тёплое от холодного, тихое от громкого и попадает в теги', async () => {
-    const got = new Map<string, ReturnType<typeof read>>();
-    for (const d of demo) got.set(d.file, read(await see(readFileSync(`data/demo/${d.file}`))));
-    const s = (f: string) => got.get(f)!.scales;
-    expect(s('sun.jpg')[0]).toBeGreaterThan(s('bottle.jpg')[0]);
-    expect(s('party.jpg')[1]).toBeGreaterThan(s('snow.jpg')[1]);
-    expect(s('chrome.jpg')[4]).toBeGreaterThan(s('match.jpg')[4]);
-    const hit = demo.filter((d) => got.get(d.file)!.tags.some((t) => d.tags.includes(t))).length;
-    expect(hit / demo.length).toBeGreaterThan(0.75);
-  }, 90_000);
+describe.skipIf(!existsSync(dir) || !readdirSync(dir).some((f) => f.endsWith('.onnx')))('на настоящих картинках', () => {
+  it('отличает тёплое от холодного, а громкое от тихого', async () => {
+    const eye = async (k: keyof typeof pictures) => read(await see(await pictures[k]()));
+    const [warm, cold, loud, quiet] = [await eye('warm'), await eye('cold'), await eye('loud'), await eye('quiet')];
+    expect(warm.scales[0]).toBeGreaterThan(cold.scales[0]);
+    expect(loud.scales[1]).toBeGreaterThan(quiet.scales[1]);
+    expect(loud.scales[5]).toBeGreaterThan(quiet.scales[5]);
+  }, 60_000);
 });

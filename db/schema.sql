@@ -25,7 +25,7 @@ create table if not exists refs (
   scales real[] not null default '{0,0,0,0,0,0}' check (array_length(scales, 1) = 6),
   type text,
   why text not null default '',
-  -- кто разметил: большая модель, встроенная модель, запасной разбор по пикселям, человек или готовый пример
+  -- кто разметил: большая модель, встроенная модель, запасной разбор по пикселям, человек
   method text,
   status text not null default 'queued' check (status in ('queued', 'reading', 'ready')),
   attempts int not null default 0,
@@ -37,8 +37,10 @@ create table if not exists refs (
 );
 -- откуда картинка: страница сайта или блок Are.na
 alter table refs add column if not exists page_url text;
+-- нарисованные примеры из первых версий больше не нужны
+delete from refs where source = 'demo';
 alter table refs drop constraint if exists refs_source_check;
-alter table refs add constraint refs_source_check check (source in ('site', 'figma', 'demo', 'web'));
+alter table refs add constraint refs_source_check check (source in ('site', 'figma', 'web'));
 create index if not exists refs_queue on refs (run_after) where status <> 'ready';
 create index if not exists refs_user on refs (user_id, created_at desc);
 create table if not exists ref_images (
@@ -84,7 +86,7 @@ create index if not exists llm_calls_recent on llm_calls (created_at);
 -- Встроенная модель: 768 чисел на картинку, по ним считаем шкалы и учимся на тегах человека.
 alter table refs add column if not exists embedding bytea;
 alter table refs drop constraint if exists refs_method_check;
-alter table refs add constraint refs_method_check check (method in ('ai', 'local', 'pixels', 'human', 'demo'));
+alter table refs add constraint refs_method_check check (method in ('ai', 'local', 'pixels', 'human'));
 create index if not exists refs_blind on refs (created_at) where embedding is null;
 -- какому слову из исходного словаря соответствует тег: после переименования модель продолжает его узнавать
 alter table tags add column if not exists base text;

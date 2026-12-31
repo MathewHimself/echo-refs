@@ -12,7 +12,8 @@ button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid #0a0a0a; outline-offset: 2px; }
 .win { height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 12px 20px 20px; }
-nav { display: flex; gap: 20px; align-items: center; }
+nav { display: flex; gap: 16px; align-items: center; }
+.logo { flex: none; width: 24px; height: 24px; }
 nav button { height: 44px; color: #6b6b6b; }
 nav button[aria-pressed=true] { color: #0a0a0a; font-weight: 400; }
 nav .off { margin-left: auto; font-size: 13px; }
@@ -46,6 +47,7 @@ label.f { display: block; font-size: 14px; }
 <body>
 <div class="win">
   <nav id="nav" hidden>
+    <svg class="logo" aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#4fe066"/><g fill="none" stroke="#0a0a0a" stroke-width="3" stroke-linecap="round"><path d="M9 11a8 8 0 0 0 0 10M15.5 8.500a13 13 0 0 0 0 15M22 6a18 18 0 0 0 0 20"/></g></svg>
     <button id="tabGet" aria-pressed="true">Собрать</button>
     <button id="tabPut" aria-pressed="false">Выложить</button>
     <button id="unlink" class="off">Отключить</button>
@@ -53,6 +55,7 @@ label.f { display: block; font-size: 14px; }
 
   <section id="link" hidden>
     <div class="mid" style="gap:16px">
+      <svg class="logo" style="width:44px;height:44px" aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#4fe066"/><g fill="none" stroke="#0a0a0a" stroke-width="3" stroke-linecap="round"><path d="M9 11a8 8 0 0 0 0 10M15.5 8.500a13 13 0 0 0 0 15M22 6a18 18 0 0 0 0 20"/></g></svg>
       <h2>Подключи библиотеку</h2>
       <p>Адрес и ключ лежат на сайте: Добавить, Собрать прямо из Figma плагином.</p>
       <label class="f">Адрес сервиса<input class="field" id="url" value="http://localhost:3000" spellcheck="false"></label>
@@ -94,8 +97,10 @@ label.f { display: block; font-size: 14px; }
   <section id="put" hidden>
     <div class="scroll">
       <div id="sets" style="display:grid;gap:12px"></div>
-      <div class="seg" id="modes"><button data-mode="type" aria-pressed="true">По областям</button><button data-mode="grid" aria-pressed="false">Сеткой</button></div>
-      <label class="check"><input type="checkbox" id="captions" checked>Подписать, чем создан вайб</label>
+      <div class="seg" id="modes"><button data-mode="grid" aria-pressed="true">Сетка</button><button data-mode="loose" aria-pressed="false">Просто картинки</button></div>
+      <div id="gridOptions"><label class="check"><input type="checkbox" id="byType" checked>Разложить по областям</label>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="captions" checked>Подписать, чем создан вайб</label></div>
+      <p id="looseNote" hidden>Лягут рядом прямо на холст, без фреймов и подписей.</p>
       <p id="putNote" role="status" hidden></p>
     </div>
     <button class="btn" id="place"></button>
@@ -112,7 +117,7 @@ const $ = (id) => document.getElementById(id);
 const tell = (m) => parent.postMessage({ pluginMessage: m }, '*');
 const plural = (n, a, b, c) => { const x = n % 10, y = n % 100; return x === 1 && y !== 11 ? a : x >= 2 && x <= 4 && (y < 12 || y > 14) ? b : c; };
 const pics = (n) => `${n} ${plural(n, 'картинка', 'картинки', 'картинок')}`;
-let link = null, tab = 'get', phase = 'pick', count = 0, full = false, sets = [], chosen = '', mode = 'type', stopped = false, waiting = {};
+let link = null, tab = 'get', phase = 'pick', count = 0, full = false, sets = [], chosen = '', mode = 'grid', stopped = false, waiting = {};
 
 const SCREENS = ['link', 'empty', 'pick', 'sending', 'done', 'put', 'noSets'];
 function show() {
@@ -239,14 +244,14 @@ async function openPut() {
 }
 $('tabGet').onclick = () => { tab = 'get'; show(); };
 $('tabPut').onclick = $('reload').onclick = openPut;
-$('modes').onclick = (e) => { if (!e.target.dataset.mode) return; mode = e.target.dataset.mode; [...$('modes').children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode)); };
+$('modes').onclick = (e) => { if (!e.target.dataset.mode) return; mode = e.target.dataset.mode; [...$('modes').children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode)); $('gridOptions').hidden = mode !== 'grid'; $('looseNote').hidden = mode === 'grid'; };
 const say = (text, bad) => { $('putNote').textContent = text; $('putNote').className = bad ? 'bad' : ''; $('putNote').hidden = !text; $('place').disabled = false; draw(); };
 $('place').onclick = async () => {
   const s = sets.find((x) => x.id === chosen);
   $('place').disabled = true; $('place').textContent = 'Выкладываю';
   try {
     const items = await Promise.all(s.items.map(async (i) => ({ kind: i.type, why: i.why, width: i.width, height: i.height, bytes: await call(`/api/plugin/images/${i.id}?full`, {}, 'bytes') })));
-    tell({ type: 'place', name: s.name, items, mode, captions: $('captions').checked });
+    tell({ type: 'place', name: s.name, items, loose: mode === 'loose', byType: $('byType').checked, captions: $('captions').checked });
   } catch (e) { say(e.message, true); }
 };
 

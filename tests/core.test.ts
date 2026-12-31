@@ -1,24 +1,30 @@
-import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import demo from '@/data/demo/demo.json';
 import { normalizeImage, pixelScales, sameImage } from '@/lib/pixels';
 import { toVibe, vibeSchema } from '@/lib/reading';
-import { cleanTag, commonWords, DEFAULT_TAGS, mean, reasons, search, TYPES, vibeName, type Candidate } from '@/lib/vibe';
+import { cleanTag, commonWords, mean, reasons, search, TYPES, vibeName, type Candidate } from '@/lib/vibe';
+import { pictures } from './pictures';
 
-const all: Candidate[] = demo.map((d) => ({ id: d.file, type: d.type, scales: d.scales, tags: d.tags }));
+const card = (id: string, type: string, scales: number[], ...tags: string[]): Candidate => ({ id, type, scales, tags });
+const all = [
+  card('чашка', 'предмет', [2, -2, 0, -1, -1, -1], 'уютный', 'спокойный'),
+  card('стена', 'интерьер', [2, -2, 1, -1, -1, -1], 'уютный', 'спокойный'),
+  card('пачка', 'упаковка', [2, -2, 0, -1, -1, -1], 'уютный', 'спокойный'),
+  card('туман', 'фото', [2, -2, 1, -1, -1, -1], 'природный', 'спокойный'),
+  card('праздник', 'постер', [1, 2, -2, 2, 0, 2], 'дерзкий'),
+  card('снег', 'фото', [-2, -2, -1, -1, 0, -2], 'природный', 'спокойный'),
+];
 const ask = (sources: string[], more = {}) => {
   const src = all.filter((c) => sources.includes(c.id));
   return { sources, scales: mean(src.map((s) => s.scales)), words: commonWords(src.map((s) => s.tags)), dropped: [], bannedTypes: [], ...more };
 };
-const img = (f: string) => readFileSync(`data/demo/${f}`);
 
 describe('поиск по вайбу', () => {
   it('находит то же ощущение в других областях и не возвращает сами образцы', () => {
-    const got = search(all, ask(['cup.jpg', 'wall.jpg'])).map((c) => c.id);
-    expect(got.slice(0, 5)).toEqual(expect.arrayContaining(['bag.jpg', 'fog.jpg']));
-    expect(got).not.toContain('cup.jpg');
-    expect(got).not.toContain('party.jpg');
+    const got = search(all, ask(['чашка', 'стена'])).map((c) => c.id);
+    expect(got.slice(0, 5)).toEqual(expect.arrayContaining(['пачка', 'туман']));
+    expect(got).not.toContain('чашка');
+    expect(got).not.toContain('праздник');
   });
   it('берёт из одной области не больше трёх, пока хватает других', () => {
     const many = Array.from({ length: 9 }, (_, i): Candidate => ({ id: `p${i}`, type: 'постер', scales: [0, 0, 0, 0, 0, 0], tags: [] }));
@@ -32,8 +38,8 @@ describe('поиск по вайбу', () => {
     expect(got).toEqual([]);
   });
   it('учитывает отвергнутые картинки и области', () => {
-    const base = search(all, ask(['cup.jpg']));
-    const got = search(all, ask(['cup.jpg'], { dropped: [base[0].id], bannedTypes: ['фото'] }));
+    const base = search(all, ask(['чашка']));
+    const got = search(all, ask(['чашка'], { dropped: [base[0].id], bannedTypes: ['фото'] }));
     expect(got.map((c) => c.id)).not.toContain(base[0].id);
     expect(got.some((c) => c.type === 'фото')).toBe(false);
   });
@@ -51,15 +57,16 @@ describe('поиск по вайбу', () => {
 
 describe('картинки', () => {
   it('узнаёт пережатую и уменьшенную копию, но не путает разные', async () => {
-    const a = await normalizeImage(img('party.jpg'));
-    const b = await normalizeImage(await sharp(img('party.jpg')).resize(420).jpeg({ quality: 45 }).toBuffer());
+    const loud = await pictures.loud();
+    const a = await normalizeImage(loud);
+    const b = await normalizeImage(await sharp(loud).resize(300).jpeg({ quality: 45 }).toBuffer());
     expect(a.sha).not.toBe(b.sha);
     expect(sameImage(a, b)).toBe(true);
-    const prints = await Promise.all(demo.map(async (d) => normalizeImage(img(d.file))));
-    prints.forEach((x, i) => prints.slice(i + 1).forEach((y, k) => expect(sameImage(x, y), `${demo[i].file} и ${demo[i + 1 + k].file}`).toBe(false)));
+    const prints = await Promise.all(Object.values(pictures).map(async (p) => normalizeImage(await p())));
+    prints.forEach((x, i) => prints.slice(i + 1).forEach((y, k) => expect(sameImage(x, y), `${i} и ${i + 1 + k}`).toBe(false)));
   });
   it('запасная разметка отличает тёплое от холодного и шум от гладкого', async () => {
-    const [warm, cold, rough] = await Promise.all(['sun.jpg', 'bottle.jpg', 'linen.jpg'].map(async (f) => (await pixelScales(img(f))).scales));
+    const [warm, cold, rough] = await Promise.all([pictures.warm, pictures.cold, pictures.rough].map(async (p) => (await pixelScales(await p())).scales));
     expect(warm[0]).toBeGreaterThan(cold[0]);
     expect(rough[2]).toBeGreaterThan(cold[2]);
     [warm, cold, rough].flat().forEach((x) => expect(Math.abs(x)).toBeLessThanOrEqual(2));
@@ -84,10 +91,6 @@ describe('ответ модели', () => {
   });
 });
 
-it('пример размечен словами и областями, которые знает сервис', () => {
-  for (const d of demo) {
-    expect(TYPES).toContain(d.type);
-    d.tags.forEach((t) => expect(DEFAULT_TAGS).toContain(t));
-  }
+it('приводит названия тегов к одному виду', () => {
   expect(cleanTag('  Для   ДИПЛОМА ')).toBe('для диплома');
 });

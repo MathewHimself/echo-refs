@@ -1,9 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { cookies } from 'next/headers';
 import type { PoolClient } from 'pg';
-import demo from '../data/demo/demo.json';
 import { q, tx } from './db';
 import { llmReady } from './llm';
 import { normalizeImage, sameImage, type Print } from './pixels';
@@ -43,7 +40,7 @@ export async function pluginUser(req: Request): Promise<User | null> {
 
 export type Ref = {
   id: string; width: number; height: number; folder: string; source: string; type: string | null; scales: number[]; why: string; page: string | null;
-  method: 'ai' | 'local' | 'pixels' | 'human' | 'demo' | null; status: 'queued' | 'reading' | 'ready'; tags: string[];
+  method: 'ai' | 'local' | 'pixels' | 'human' | null; status: 'queued' | 'reading' | 'ready'; tags: string[];
 };
 const REF = `r.id, r.width, r.height, r.folder, r.source, r.type, r.scales, r.why, r.page_url as page, r.method, r.status,
   coalesce((select array_agg(t.tag order by t.tag) from ref_tags t where t.ref_id = r.id), '{}') as tags`;
@@ -73,7 +70,7 @@ export type Library = Awaited<ReturnType<typeof library>>;
 
 export class FullError extends Error {}
 
-export type NewRef = { source: 'site' | 'figma' | 'demo' | 'web'; folder: string; page?: string; keepDuplicates?: boolean };
+export type NewRef = { source: 'site' | 'figma' | 'web'; folder: string; page?: string; keepDuplicates?: boolean };
 /** Сохраняет картинку и ставит её в очередь на разметку. Повтор узнаёт, даже если картинку пережали. */
 export async function addRef(user: User, input: Buffer, { source, folder, keepDuplicates, page }: NewRef): Promise<{ id: string; duplicate: boolean }> {
   const img = await normalizeImage(input);
@@ -96,24 +93,7 @@ async function insertRef(c: PoolClient, user: User, img: Img, source: string, fo
   return rows[0].id;
 }
 
-/** Готовая библиотека для пробы: картинки нарисованы для проекта, разметка сделана вручную. */
-export async function addDemo(user: User): Promise<number> {
-  let added = 0;
-  for (const d of [...demo].reverse()) {
-    const img = await normalizeImage(await readFile(path.join(process.cwd(), 'data/demo', d.file)));
-    await tx(async (c) => {
-      await c.query('select pg_advisory_xact_lock(hashtext($1))', [user.id]);
-      const { rowCount } = await c.query('select 1 from refs where user_id = $1 and sha = $2', [user.id, img.sha]);
-      if (rowCount) return;
-      const id = await insertRef(c, user, img, 'demo', 'Пример');
-      await saveVibe(c, user.id, id, { type: d.type, scales: d.scales, tags: d.tags, why: d.why, method: 'demo' });
-      added++;
-    });
-  }
-  return added;
-}
-
-export type Vibe = { type: string | null; scales: number[]; tags: string[]; why: string; method: 'ai' | 'local' | 'pixels' | 'demo' };
+export type Vibe = { type: string | null; scales: number[]; tags: string[]; why: string; method: 'ai' | 'local' | 'pixels' };
 /**
  * Сохраняет разметку, не трогая решений человека: его шкалы и отмеченные теги остаются, снятые теги не возвращаются.
  * Слова берём только из его словаря.

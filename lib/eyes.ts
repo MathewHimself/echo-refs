@@ -62,14 +62,15 @@ export function openEyes(): Promise<InferenceSession> {
     if (Date.now() - failedAt < 5 * 60_000) return Promise.reject(new Error('модель пока недоступна'));
     session = (async () => {
       const ort = await import('onnxruntime-node');
-      return ort.InferenceSession.create(await fetchModel());
+      // Одно ядро и без ожидания вхолостую: картинка считается полсекунды, а компьютер остаётся отзывчивым.
+      return ort.InferenceSession.create(await fetchModel(), { intraOpNumThreads: 1, interOpNumThreads: 1, extra: { session: { intra_op: { allow_spinning: '0' } } } });
     })();
     session.catch(() => { session = null; failedAt = Date.now(); });
   }
   return session;
 }
 
-// Модель сама занимает все ядра, поэтому картинки идут по одной.
+// Картинки идут по одной, чтобы не занимать весь процессор.
 let turn: Promise<unknown> = Promise.resolve();
 export function see(image: Buffer): Promise<Float32Array> {
   const mine = turn.then(async () => {

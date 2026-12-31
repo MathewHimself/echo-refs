@@ -2,11 +2,14 @@ import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { clamp } from './vibe';
 
+// Обработка картинок не должна отнимать процессор у страниц: одно ядро на файл.
+sharp.concurrency(1);
+
 /** Приводит любую картинку к JPEG без метаданных и считает отпечатки для поиска дублей. */
 export async function normalizeImage(input: Buffer) {
   const base = sharp(input, { limitInputPixels: 80_000_000 }).rotate().flatten({ background: '#ffffff' });
-  const { data: image, info } = await base.clone().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toBuffer({ resolveWithObject: true });
-  const thumb = await sharp(image).resize(480, 1000, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78, mozjpeg: true }).toBuffer();
+  const { data: image, info } = await base.clone().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84 }).toBuffer({ resolveWithObject: true });
+  const thumb = await sharp(image).resize(480, 1000, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer();
   return { image, thumb, width: info.width, height: info.height, sha: createHash('sha256').update(input).digest('hex'), print: await fingerprint(image) };
 }
 

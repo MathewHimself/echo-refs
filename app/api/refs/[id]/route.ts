@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { q, tx } from '@/lib/db';
+import { tx } from '@/lib/db';
 import { body, HttpError, route, uuid } from '@/lib/http';
 import { oneRef } from '@/lib/store';
 
@@ -23,8 +23,4 @@ export const PATCH = route<P>(async (req, user, { id }) => {
     }
   });
   return oneRef(user, ref.id);
-});
-
-export const DELETE = route<P>(async (_, user, { id }) => {
-  await q('delete from refs where id = $1 and user_id = $2', [uuid(id), user.id]);
 });
