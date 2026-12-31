@@ -4,7 +4,7 @@ import { api, imagesWord, plural, refsWord } from '@/lib/client';
 import type { Found } from '@/lib/import';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
-import { AddDialog, type FileRow } from './AddDialog';
+import { AddDialog } from './AddDialog';
 import { Masonry, src } from './bits';
 import { EditPill } from './EditPill';
 import { Panel } from './Panel';
@@ -14,6 +14,7 @@ import { Tags } from './Tags';
 import { Tile } from './Tile';
 import { useLibrary } from './useLibrary';
 import { useOneTab } from './useOneTab';
+import { LoadDialog, ReadDialog, Ring, settled, useReading, type FileRow } from './Work';
 import { isZip, unzipImages } from '@/lib/unzip';
 
 type Tab = 'lib' | 'find' | 'tags' | 'projects';
@@ -36,7 +37,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const [note, setNote] = useState('');
   const [found, setFound] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
-  const [dialog, setDialog] = useState<'' | 'add' | 'plugin'>('');
+  const [dialog, setDialog] = useState<'' | 'add' | 'plugin' | 'load' | 'read'>('');
   const [files, setFiles] = useState<FileRow[]>([]);
   const [over, setOver] = useState(false);
   const [toast, setToast] = useState('');
@@ -45,6 +46,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const { lib, refresh, refreshSoon, pending } = useLibrary(initial ?? { ...EMPTY, ai }, Boolean(initial), dialog === 'plugin');
 
   const by = useMemo(() => new Map(lib.refs.map((r) => [r.id, r])), [lib.refs]);
+  const reading = useReading(lib.refs, by);
   const picked = useMemo(() => sel.flatMap((id) => by.get(id) ?? []), [sel, by]);
   const words = useMemo(() => commonWords(picked.map((r) => r.tags)), [picked]);
   const read = useMemo(() => mean(picked.map((r) => r.scales)), [picked]);
@@ -71,7 +73,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   // Картинку удалили или она ещё размечалась, когда её выбрали.
   useEffect(() => { if (sel.some((id) => !by.has(id))) choose(sel.filter((id) => by.has(id))); }); // eslint-disable-line
 
-  const busySending = files.some((f) => f.state === 'wait' || f.state === 'send');
+  const busySending = files.some((f) => !settled(f));
   const { away, comeBack } = useOneTab<Shared>({
     // Пока идёт загрузка, вкладку не отдаём: вместе с ней пропали бы ещё не отправленные файлы.
     give: () => (busySending ? null : { tab, chip, sel, scales, off, dropped, banned }),
@@ -95,11 +97,15 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
 
   const start = () => api('/api/session', {});
   /** Общая очередь: файлы и картинки по ссылке идут по две сразу, сбой одной не мешает остальным. */
+  const freshBatch = useRef(reading.clear);
+  freshBatch.current = reading.clear;
+  const { add: addReading } = reading;
   const enqueue = useCallback(async (list: Job[]) => {
     if (!list.length) return;
-    setDialog('add');
+    setDialog('load');
+    freshBatch.current();
     const rows: FileRow[] = list.map((f) => ({ key: crypto.randomUUID(), name: f.name, state: 'wait' }));
-    setFiles((old) => [...old.filter((r) => r.state !== 'done'), ...rows]);
+    setFiles((old) => [...(old.every(settled) ? [] : old), ...rows]);
     const set = (key: string, p: Partial<FileRow>) => setFiles((old) => old.map((r) => (r.key === key ? { ...r, ...p } : r)));
     try { await start(); } catch (e) { rows.forEach((r) => set(r.key, { state: 'bad', error: (e as Error).message })); return; }
     let next = 0;
@@ -110,13 +116,14 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         try {
           const r = await list[i].run();
           set(key, { state: 'done', id: r.id, duplicate: r.duplicate });
+          if (!r.duplicate) addReading(r.id);
         } catch (e) { set(key, { state: 'bad', error: (e as Error).message }); }
         refreshSoon();
       }
     };
     // Двух линий хватает: сеть не простаивает, а сервер успевает отвечать страницам.
     await Promise.all([line(), line()]);
-  }, [refreshSoon]);
+  }, [refreshSoon, addReading]);
 
   const upload = useCallback(async (list: File[]) => {
     const jobs: Job[] = [];
@@ -187,6 +194,9 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const allOn = shown.length > 0 && shown.every((r) => sel.includes(r.id));
   const quick = lib.refs.filter((r) => r.method === 'local' || r.method === 'pixels').length;
 
+  // Законченную загрузку посмотрели, значок больше не нужен.
+  const closeLoad = () => { setDialog(''); setFiles((f) => (f.every(settled) ? [] : f)); };
+
   if (away) return (
     <main className="alone">
       <h1>Библиотека открыта в другой вкладке</h1>
@@ -202,25 +212,28 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         <nav aria-label="Разделы">
           {([['lib', 'Библиотека'], ['tags', 'Теги'], ['projects', 'Проекты']] as const).map(([k, name]) => <button key={k} aria-current={tab === k || (k === 'lib' && tab === 'find') ? 'page' : undefined} onClick={() => go(k)}>{name}</button>)}
         </nav>
-        <button className="btn grey" onClick={() => setDialog('add')}>Добавить</button>
+        <div className="tools">
+          {reading.list.length > 0 && <Ring icon="read" name="Разметка" done={reading.done.length} total={reading.list.length} onClick={() => setDialog('read')} />}
+          {files.length > 0 && <Ring icon="load" name="Загрузка" done={files.filter(settled).length} total={files.length} bad={files.filter((f) => f.state === 'bad').length} onClick={() => setDialog('load')} />}
+          <button className="btn grey" aria-label="Добавить" onClick={() => setDialog('add')}><span>Добавить</span><svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></button>
+        </div>
       </header>
 
       <div className="body">
         <main className="main" ref={main}>
           {tab === 'lib' && (lib.refs.length ? (
             <>
-              <h1>{refsWord(ready.length)}</h1>
-              <p className="lead">Выбери две-три картинки с нужным ощущением, и я найду остальные.</p>
-              {pending > 0 && <p className="working" role="status"><i style={{ width: `${(ready.length / lib.refs.length) * 100}%` }} /><span>Размечаю в фоне, {plural(pending, 'осталась', 'осталось', 'осталось')} {imagesWord(pending)}. Готовые уже можно выбирать.</span></p>}
+              <h1>{ready.length ? refsWord(ready.length) : 'Размечаю первые картинки'}</h1>
+              <p className="lead">{ready.length ? 'Выбери две-три картинки с нужным ощущением, и я найду остальные.' : 'Появятся здесь сами, как только будут готовы.'}</p>
               {lib.eyes === 'loading' && !lib.ai && <p className="lead small" role="status">Скачиваю модель, 94 МБ. Пока размечаю по цвету и фактуре, потом перечитаю сам.</p>}
               {lib.ai && quick > 0 && pending === 0 && <p className="lead small">{imagesWord(quick)} {plural(quick, 'размечена', 'размечены', 'размечено')} быстрой моделью. <button className="link" style={{ minHeight: 0 }} onClick={() => act(() => api('/api/reread', {}))}>Перечитать большой</button></p>}
-              <div className="chips">
+              {ready.length > 0 && <div className="chips">
                 <button className={`pill${chip ? '' : ' on'}`} aria-pressed={!chip} onClick={() => setChip('')}>Все<span>{ready.length}</span></button>
                 {folders.map(([f, n]) => <EditPill key={f} name={f} text={`Папка «${f}»`} count={n} on={chip === '@' + f} onPick={() => setChip('@' + f)}
                   onRename={async (to) => { if (await act(() => api('/api/folders', { name: f, to }, 'PATCH')) && chip === '@' + f) setChip('@' + to); }} />)}
                 {topTags.map((t) => <EditPill key={t.name} name={t.name} text={t.name} count={tagCount.get(t.name) ?? 0} on={chip === t.name} onPick={() => setChip(t.name)}
                   onRename={async (to) => { let name = ''; if (await act(async () => { name = (await api<{ name: string }>('/api/tags', { name: t.name, to }, 'PATCH')).name; }) && chip === t.name) setChip(name); }} />)}
-              </div>
+              </div>}
               {shown.length > 1 && <button className="link" style={{ minHeight: 0, marginBottom: 14 }} onClick={() => choose(allOn ? [] : [...new Set([...sel, ...shown.map((r) => r.id)])])}>{allOn ? 'Снять выделение' : `Выделить все ${shown.length}`}</button>}
               {shown.length ? <Masonry items={shown} target={210}>{(r) => <Tile r={r} on={sel.includes(r.id)} onPick={onPick} />}</Masonry> : (chip ? <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p> : null)}
             </>
@@ -277,7 +290,9 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         )}
       </div>
 
-      {dialog === 'add' && <AddDialog files={files} by={by} rough={!lib.ai && lib.eyes === 'off'} onFiles={upload} onTake={take} onStart={start} onPlugin={connect} onClose={() => { setDialog(''); setFiles((f) => f.filter((r) => r.state === 'wait' || r.state === 'send')); if (files.some((f) => f.id)) { setChip(''); go('lib'); } }} />}
+      {dialog === 'add' && <AddDialog rough={!lib.ai && lib.eyes === 'off'} onFiles={upload} onTake={take} onStart={start} onPlugin={connect} onClose={() => setDialog('')} />}
+      {dialog === 'load' && <LoadDialog files={files} onClose={closeLoad} onShow={() => { closeLoad(); setChip(''); go('lib'); }} />}
+      {dialog === 'read' && <ReadDialog list={reading.list} done={reading.done} onClose={() => { setDialog(''); reading.clear(); }} />}
       {dialog === 'plugin' && <PluginDialog linked={lib.plugin} onClose={() => setDialog('')} />}
       {over && <div className="over">Отпускай, заберу</div>}
       {toast && <div className="toast" role="alert">{toast}</div>}
