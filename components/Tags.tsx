@@ -85,7 +85,7 @@ export function Tags({ lib, count, act, start, onRename }: Props) {
               <div className="squares">
                 {visible.map((r) => {
                   const on = r.tags.includes(tag.name);
-                  return <button key={r.id} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label={capital(r.why)} onClick={() => act(() => api(`/api/refs/${r.id}`, { tags: on ? r.tags.filter((t) => t !== tag.name) : [...r.tags, tag.name] }, 'PATCH'))}><img src={src(r.id)} alt="" loading="lazy" />{on && <Tick s={14} />}</button>;
+                  return <button key={r.id} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label={capital(r.why)} onClick={() => act(() => api(`/api/refs/${r.id}`, { tags: on ? r.tags.filter((t) => t !== tag.name) : [...r.tags, tag.name] }, 'PATCH'))}><img src={src(r.id)} alt="" loading="lazy" />{on && <Tick />}</button>;
                 })}
               </div>
             </>

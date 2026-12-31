@@ -51,7 +51,7 @@ export function LinkImport({ onStart, onTake, onOpen }: { onStart: () => Promise
           return (
             <button key={i.url} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label="Картинка" onClick={() => toggle(i.url)}>
               <img src={i.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={(e) => { const t = e.currentTarget; if (!i.width && Math.min(t.naturalWidth, t.naturalHeight) < SMALL) hide(i.url); }} />
-              {on && <Tick s={14} />}
+              {on && <Tick />}
             </button>
           );
         })}
