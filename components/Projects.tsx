@@ -4,6 +4,7 @@ import { api, imagesWord } from '@/lib/client';
 import type { Collection, Library, Ref } from '@/lib/store';
 import { recommend } from '@/lib/vibe';
 import { Masonry, src } from './bits';
+import { Confirm } from './Confirm';
 import { Pen } from './Tags';
 import { Tile } from './Tile';
 
@@ -147,13 +148,9 @@ function Folder({ lib, ready, count, act, project, onPlugin, onBack }: Props & {
         </div>
       )}
       <div className="part">
-        {sure ? (
-          <div className="row" role="alertdialog" aria-label="Подтверждение удаления">
-            <span style={{ flexBasis: '100%' }}>Удалить проект? Картинки останутся в библиотеке.</span>
-            <button className="btn black" onClick={async () => { if (await act(() => api(`/api/collections/${project.id}`, undefined, 'DELETE'))) onBack(); }}>Удалить</button>
-            <button className="btn grey" onClick={() => setSure(false)}>Оставить</button>
-          </div>
-        ) : <button className="link" onClick={() => setSure(true)}>Удалить проект</button>}
+        <button className="link" onClick={() => setSure(true)}>Удалить проект</button>
+        {sure && <Confirm title="Удалить проект?" text={`Папка «${project.name}» исчезнет и из плагина. Картинки останутся в библиотеке.`} onClose={() => setSure(false)}
+          onYes={async () => { if (await act(() => api(`/api/collections/${project.id}`, undefined, 'DELETE'))) onBack(); }} />}
       </div>
       {sel.length > 0 && (
         <div className="bar">

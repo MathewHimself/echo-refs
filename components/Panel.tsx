@@ -4,6 +4,7 @@ import { imagesWord } from '@/lib/client';
 import type { Ref } from '@/lib/store';
 import { capital, SCALES, vibeName } from '@/lib/vibe';
 import { src } from './bits';
+import { Confirm } from './Confirm';
 
 type Props = {
   picked: Ref[]; scales: number[]; moved: boolean; words: string[]; off: string[]; ai: boolean; finding: boolean;
@@ -49,13 +50,8 @@ export function Panel(p: Props) {
           {p.ai && (one.method === 'pixels' || one.method === 'local') && <button className="link" onClick={p.onReread}>Перечитать большой моделью</button>}
         </div>
       )}
-      {!p.finding && (sure ? (
-        <div className="row" role="alertdialog" aria-label="Подтверждение удаления" ref={(el) => el?.scrollIntoView({ block: 'end' })}>
-          <span style={{ flexBasis: '100%', fontSize: 15 }}>Удалить {n === 1 ? 'картинку' : imagesWord(n)} насовсем?</span>
-          <button className="btn black" onClick={p.onDelete}>Удалить</button>
-          <button className="btn white" onClick={() => setSure(false)}>Оставить</button>
-        </div>
-      ) : <button className="link" style={{ marginTop: one ? -20 : -8 }} onClick={() => setSure(true)}>{n === 1 ? 'Удалить картинку' : `Удалить ${imagesWord(n)}`}</button>)}
+      {!p.finding && <button className="link" style={{ marginTop: one ? -20 : -8 }} onClick={() => setSure(true)}>{n === 1 ? 'Удалить картинку' : `Удалить ${imagesWord(n)}`}</button>}
+      {sure && <Confirm title={n === 1 ? 'Удалить картинку?' : `Удалить ${imagesWord(n)}?`} text="Из библиотеки и проектов, вернуть не получится. В Figma всё останется как есть." onYes={p.onDelete} onClose={() => setSure(false)} />}
     </aside>
   );
 }
