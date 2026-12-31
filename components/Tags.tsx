@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, imagesWord, plural } from '@/lib/client';
 import type { Library } from '@/lib/store';
 import { capital, cleanTag } from '@/lib/vibe';
-import { src } from './bits';
+import { src, Tick } from './bits';
 
 export const Pen = () => <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19z" /></svg>;
 
@@ -85,7 +85,7 @@ export function Tags({ lib, count, act, start, onRename }: Props) {
               <div className={`squares${choosing ? ' pickable' : ''}`}>
                 {visible.map((r) => {
                   const on = r.tags.includes(tag.name);
-                  return <button key={r.id} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label={capital(r.why)} onClick={() => act(() => api(`/api/refs/${r.id}`, { tags: on ? r.tags.filter((t) => t !== tag.name) : [...r.tags, tag.name] }, 'PATCH'))}><img src={src(r.id)} alt="" loading="lazy" /></button>;
+                  return <button key={r.id} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label={capital(r.why)} onClick={() => act(() => api(`/api/refs/${r.id}`, { tags: on ? r.tags.filter((t) => t !== tag.name) : [...r.tags, tag.name] }, 'PATCH'))}><img src={src(r.id)} alt="" loading="lazy" />{on && choosing && <Tick />}</button>;
                 })}
               </div>
             </>

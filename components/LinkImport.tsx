@@ -2,6 +2,7 @@
 import { useRef, useState, type ClipboardEvent } from 'react';
 import { api, imagesWord } from '@/lib/client';
 import type { Found, Look } from '@/lib/import';
+import { Tick } from './bits';
 
 export type Batch = { title: string; images: Found[] };
 type Row = { key: number; url: string; error: string };
@@ -102,6 +103,7 @@ export function LinkImport({ onStart, onTake, onOpen }: { onStart: () => Promise
                 return (
                   <button key={i.url} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label="Картинка" onClick={() => toggle(i.url)}>
                     <img src={i.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={(e) => { const t = e.currentTarget; if (!i.width && Math.min(t.naturalWidth, t.naturalHeight) < SMALL) hide(i.url); }} />
+                    {on && <Tick />}
                   </button>
                 );
               })}

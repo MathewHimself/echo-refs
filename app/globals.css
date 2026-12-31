@@ -106,6 +106,8 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bord
 .square { --r: 12px; --edge: 4px; position: relative; aspect-ratio: 1; border-radius: var(--r); overflow: hidden; background: var(--field); }
 .square img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .38; clip-path: inset(0 round var(--r)); transition: clip-path .15s; }
 .square.on img { opacity: 1; }
+.tick { position: absolute; left: 12px; top: 12px; width: 24px; height: 24px; border-radius: 50%; background: var(--go); display: grid; place-items: center; }
+.square .tick { left: 8px; top: 8px; }
 .pickable .square.on { background: var(--go); }
 .pickable .square.on img { clip-path: inset(var(--edge) round calc(var(--r) - var(--edge))); }
 
