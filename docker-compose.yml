@@ -28,9 +28,11 @@ services:
     image: echo
     pull_policy: never
     command: npm run worker
+    volumes: ["models:/app/data/models"]
     env_file: [{ path: .env, required: false }]
     environment: *env
     depends_on: { app: { condition: service_healthy } }
     restart: unless-stopped
 volumes:
   db:
+  models:

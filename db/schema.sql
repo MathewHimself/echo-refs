@@ -25,8 +25,8 @@ create table if not exists refs (
   scales real[] not null default '{0,0,0,0,0,0}' check (array_length(scales, 1) = 6),
   type text,
   why text not null default '',
-  -- кто разметил: модель, запасной разбор по пикселям, человек или готовый пример
-  method text check (method in ('ai', 'pixels', 'human', 'demo')),
+  -- кто разметил: большая модель, встроенная модель, запасной разбор по пикселям, человек или готовый пример
+  method text,
   status text not null default 'queued' check (status in ('queued', 'reading', 'ready')),
   attempts int not null default 0,
   run_after timestamptz not null default now(),
@@ -80,3 +80,23 @@ create table if not exists llm_calls (
   created_at timestamptz not null default now()
 );
 create index if not exists llm_calls_recent on llm_calls (created_at);
+
+-- Встроенная модель: 768 чисел на картинку, по ним считаем шкалы и учимся на тегах человека.
+alter table refs add column if not exists embedding bytea;
+alter table refs drop constraint if exists refs_method_check;
+alter table refs add constraint refs_method_check check (method in ('ai', 'local', 'pixels', 'human', 'demo'));
+create index if not exists refs_blind on refs (created_at) where embedding is null;
+-- какому слову из исходного словаря соответствует тег: после переименования модель продолжает его узнавать
+alter table tags add column if not exists base text;
+-- отмечен человеком: такой тег не снимаем и считаем примером
+alter table ref_tags add column if not exists manual boolean not null default false;
+-- тег, который человек снял: сам он на эту картинку не вернётся
+create table if not exists tag_rejects (
+  ref_id uuid not null,
+  user_id uuid not null,
+  tag text not null,
+  primary key (ref_id, tag),
+  foreign key (user_id, ref_id) references refs (user_id, id) on delete cascade,
+  foreign key (user_id, tag) references tags (user_id, name) on update cascade on delete cascade
+);
+create table if not exists service_state (key text primary key, value text not null, updated_at timestamptz not null default now());

@@ -24,7 +24,7 @@ export async function createUser(): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   await tx(async (c) => {
     const { rows } = await c.query('insert into users (token_hash) values ($1) returning id', [hash(token)]);
-    await c.query('insert into tags (user_id, name) select $1, unnest($2::text[])', [rows[0].id, DEFAULT_TAGS]);
+    await c.query('insert into tags (user_id, name, base) select $1, t, t from unnest($2::text[]) t', [rows[0].id, DEFAULT_TAGS]);
   });
   return token;
 }
@@ -43,7 +43,7 @@ export async function pluginUser(req: Request): Promise<User | null> {
 
 export type Ref = {
   id: string; width: number; height: number; folder: string; source: string; type: string | null; scales: number[]; why: string; page: string | null;
-  method: 'ai' | 'pixels' | 'human' | 'demo' | null; status: 'queued' | 'reading' | 'ready'; tags: string[];
+  method: 'ai' | 'local' | 'pixels' | 'human' | 'demo' | null; status: 'queued' | 'reading' | 'ready'; tags: string[];
 };
 const REF = `r.id, r.width, r.height, r.folder, r.source, r.type, r.scales, r.why, r.page_url as page, r.method, r.status,
   coalesce((select array_agg(t.tag order by t.tag) from ref_tags t where t.ref_id = r.id), '{}') as tags`;
@@ -59,14 +59,16 @@ export const collectionsOf = (user: User) =>
      from collections c where c.user_id = $1 order by c.created_at desc limit 50`, [user.id]);
 
 export async function library(user: User) {
-  const [refs, tags, collections, [u]] = await Promise.all([
+  const [refs, tags, collections, [u], [eyes]] = await Promise.all([
     refsOf(user),
-    q<{ name: string; muted: boolean }>('select name, muted from tags where user_id = $1 order by name', [user.id]),
+    q<{ name: string; muted: boolean; examples: number; known: boolean }>('select g.name, g.muted, g.base is not null as known, (select count(*)::int from ref_tags t where t.user_id = g.user_id and t.tag = g.name and t.manual) as examples from tags g where g.user_id = $1 order by g.name', [user.id]),
     collectionsOf(user),
     q<{ linked: boolean }>('select plugin_seen_at is not null as linked from users where id = $1', [user.id]),
+    q<{ value: Eyes }>(`select value from service_state where key = 'eyes'`),
   ]);
-  return { refs, tags, collections, plugin: u?.linked ?? false, ai: llmReady() };
+  return { refs, tags, collections, plugin: u?.linked ?? false, ai: llmReady(), eyes: eyes?.value ?? ('loading' as Eyes) };
 }
+export type Eyes = 'loading' | 'ready' | 'off';
 export type Library = Awaited<ReturnType<typeof library>>;
 
 export class FullError extends Error {}
@@ -111,10 +113,25 @@ export async function addDemo(user: User): Promise<number> {
   return added;
 }
 
-export type Vibe = { type: string | null; scales: number[]; tags: string[]; why: string; method: 'ai' | 'pixels' | 'demo' };
-/** Слова сохраняем только из словаря человека: удалённый тег не должен вернуться сам. */
-export async function saveVibe(c: PoolClient, userId: string, id: string, v: Vibe): Promise<void> {
-  await c.query(`update refs set type = $2, scales = $3, why = $4, method = $5, status = 'ready', locked_at = null where id = $1`, [id, v.type, v.scales, v.why, v.method]);
-  await c.query('delete from ref_tags where ref_id = $1', [id]);
-  await c.query('insert into ref_tags (ref_id, user_id, tag) select $1, $2, name from tags where user_id = $2 and name = any($3)', [id, userId, v.tags.map(cleanTag)]);
+export type Vibe = { type: string | null; scales: number[]; tags: string[]; why: string; method: 'ai' | 'local' | 'pixels' | 'demo' };
+/**
+ * Сохраняет разметку, не трогая решений человека: его шкалы и отмеченные теги остаются, снятые теги не возвращаются.
+ * Слова берём только из его словаря.
+ */
+export async function saveVibe(c: PoolClient, userId: string, id: string, v: Vibe, embedding: Buffer | null = null): Promise<void> {
+  await c.query(
+    `update refs set type = $2, why = $4, status = 'ready', locked_at = null, embedding = coalesce($6, embedding),
+       scales = case when method = 'human' then scales else $3 end, method = case when method = 'human' then method else $5 end
+     where id = $1`, [id, v.type, v.scales, v.why, v.method, embedding]);
+  await c.query('delete from ref_tags where ref_id = $1 and not manual', [id]);
+  await addTags(c, userId, [id], v.tags.map(cleanTag));
+}
+
+/** Автоматические теги для картинок, кроме тех, что человек с них снял. */
+export async function addTags(c: PoolClient, userId: string, ids: string[], tags: string[]): Promise<number> {
+  const r = await c.query(
+    `insert into ref_tags (ref_id, user_id, tag) select i.id, $1, t.name from unnest($2::uuid[]) i(id) cross join tags t
+     where t.user_id = $1 and t.name = any($3) and not exists (select 1 from tag_rejects x where x.ref_id = i.id and x.tag = t.name)
+     on conflict do nothing`, [userId, ids, tags]);
+  return r.rowCount ?? 0;
 }

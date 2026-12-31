@@ -37,7 +37,7 @@ export function Panel(p: Props) {
         <div style={{ display: 'grid', marginTop: -8 }}>
           {one.page && <a className="link" style={{ display: 'flex', alignItems: 'center' }} href={one.page} target="_blank" rel="noreferrer">Открыть источник</a>}
           {p.moved && <button className="link" onClick={p.onSave}>Запомнить эти шкалы для картинки</button>}
-          {p.ai && one.method === 'pixels' && <button className="link" onClick={p.onReread}>Считать вайб моделью</button>}
+          {p.ai && (one.method === 'pixels' || one.method === 'local') && <button className="link" onClick={p.onReread}>Перечитать большой моделью</button>}
           {!p.finding && <button className="link" onClick={p.onDelete}>Удалить картинку</button>}
         </div>
       )}

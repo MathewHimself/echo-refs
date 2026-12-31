@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, refsWord } from '@/lib/client';
+import { api, imagesWord, plural, refsWord } from '@/lib/client';
 import type { Found } from '@/lib/import';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
@@ -13,17 +13,20 @@ import { useOneTab } from './useOneTab';
 import { isZip, unzipImages } from '@/lib/unzip';
 
 type Tab = 'lib' | 'find' | 'tags';
+/** Сколько картинок показываем в группе, пока её не раскрыли. */
+const GROUP = 12;
 type Dropped = { id: string; reason: string };
 type Shared = { tab: Tab; chip: string; sel: string[]; scales: number[]; off: string[]; dropped: Dropped[]; banned: string[] };
 type Sent = { id: string; duplicate: boolean };
 type Job = { name: string; run: () => Promise<Sent> };
 const fileName = (url: string) => { try { return decodeURIComponent(new URL(url).pathname.split('/').pop() || '').slice(0, 60).replace(/^eyJ.*/, '') || 'картинка по ссылке'; } catch { return 'картинка по ссылке'; } };
-const EMPTY: Library = { refs: [], tags: [], collections: [], plugin: false, ai: false };
+const EMPTY: Library = { refs: [], tags: [], collections: [], plugin: false, ai: false, eyes: 'loading' };
 
 export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const [lib, setLib] = useState(initial ?? { ...EMPTY, ai });
   const [tab, setTab] = useState<Tab>('lib');
   const [chip, setChip] = useState('');
+  const [sorted, setSorted] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
   const [scales, setScales] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [off, setOff] = useState<string[]>([]);
@@ -168,6 +171,20 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
       : { label: 'просто не то', run: () => { setDropped([...dropped, { id: r.id, reason: 'просто не то' }]); setNote('Убрал эту картинку.'); } },
   ];
 
+  const tile = (r: Ref) => {
+    const on = sel.includes(r.id), ready = r.status === 'ready';
+    return (
+      <button className={`tile${on ? ' on' : ''}`} aria-pressed={on} disabled={!ready} aria-label={r.why ? `${capital(r.type ?? 'картинка')}: ${r.why}` : 'Картинка размечается'} onClick={() => choose(on ? sel.filter((x) => x !== r.id) : [...sel, r.id].slice(-4))}>
+        <img src={src(r.id)} width={r.width} height={r.height} alt="" loading="lazy" />
+        {on && <Tick />}
+        {!ready && <span className="state">Считываю вайб</span>}
+      </button>
+    );
+  };
+  const quick = lib.refs.filter((r) => r.method === 'local' || r.method === 'pixels').length;
+  // Картинка стоит в каждой группе, тег которой носит: у неё их обычно два-три.
+  const groups = sorted ? [...lib.tags.map((t) => ({ name: t.name, items: lib.refs.filter((r) => r.tags.includes(t.name)) })), { name: '', items: lib.refs.filter((r) => !r.tags.length) }].filter((g) => g.items.length).sort((a, b) => Number(!a.name) - Number(!b.name) || b.items.length - a.items.length) : [];
+
   if (away) return (
     <main className="alone">
       <h1>Библиотека открыта в другой вкладке</h1>
@@ -190,27 +207,30 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         <main className="main" ref={main}>
           {tab === 'lib' && (lib.refs.length ? (
             <>
-              <h1>{refsWord(lib.refs.length)}</h1>
-              <p className="lead">Выбери две-три картинки с нужным ощущением, и я найду остальные.</p>
+              <div className="top" style={{ marginBottom: 0 }}>
+                <div>
+                  <h1>{refsWord(lib.refs.length)}</h1>
+                  <p className="lead">Выбери две-три картинки с нужным ощущением, и я найду остальные.</p>
+                </div>
+                <div className="row" role="group" aria-label="Вид библиотеки">
+                  <button className={`pill${sorted ? '' : ' on'}`} aria-pressed={!sorted} onClick={() => setSorted(false)}>Все вместе</button>
+                  <button className={`pill${sorted ? ' on' : ''}`} aria-pressed={sorted} onClick={() => setSorted(true)}>По тегам</button>
+                </div>
+              </div>
+              {lib.eyes === 'loading' && !lib.ai && <p className="lead small" role="status">Скачиваю модель, 94 МБ. Пока размечаю по цвету и фактуре, потом перечитаю сам.</p>}
+              {lib.ai && quick > 0 && !pending && <p className="lead small">{imagesWord(quick)} {plural(quick, 'размечена', 'размечены', 'размечено')} быстрой моделью. <button className="link" style={{ minHeight: 0 }} onClick={() => act(() => api('/api/reread', {}))}>Перечитать большой</button></p>}
               <div className="chips">
                 <button className={`pill${chip ? '' : ' on'}`} aria-pressed={!chip} onClick={() => setChip('')}>Все<span>{lib.refs.length}</span></button>
                 {folders.map(([f, n]) => <button key={f} className={`pill${chip === '@' + f ? ' on' : ''}`} aria-pressed={chip === '@' + f} onClick={() => setChip('@' + f)}>Папка «{f}»<span>{n}</span></button>)}
                 {topTags.map((t) => <button key={t.name} className={`pill${chip === t.name ? ' on' : ''}`} aria-pressed={chip === t.name} onClick={() => setChip(t.name)}>{t.name}<span>{tagCount.get(t.name)}</span></button>)}
               </div>
-              {shown.length ? (
-                <Masonry items={shown} target={210}>
-                  {(r) => {
-                    const on = sel.includes(r.id), ready = r.status === 'ready';
-                    return (
-                      <button className={`tile${on ? ' on' : ''}`} aria-pressed={on} disabled={!ready} aria-label={r.why ? `${capital(r.type ?? 'картинка')}: ${r.why}` : 'Картинка размечается'} onClick={() => choose(on ? sel.filter((x) => x !== r.id) : [...sel, r.id].slice(-4))}>
-                        <img src={src(r.id)} width={r.width} height={r.height} alt="" loading="lazy" />
-                        {on && <Tick />}
-                        {!ready && <span className="state">Считываю вайб</span>}
-                      </button>
-                    );
-                  }}
-                </Masonry>
-              ) : <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p>}
+              {sorted && !chip ? groups.map((g) => (
+                <section key={g.name} className="group">
+                  <h2>{g.name ? capital(g.name) : 'Без тега'} <span className="soft">{g.items.length}</span></h2>
+                  <Masonry items={g.items.slice(0, GROUP)} target={210}>{tile}</Masonry>
+                  {g.items.length > GROUP && g.name && <button className="link" onClick={() => { setChip(g.name); main.current?.scrollTo(0, 0); }}>Показать все {g.items.length}</button>}
+                </section>
+              )) : shown.length ? <Masonry items={shown} target={210}>{tile}</Masonry> : <p className="soft">Здесь пусто. <button className="link" onClick={() => setChip('')}>Показать все</button></p>}
             </>
           ) : (
             <div style={{ maxWidth: 620 }}>
@@ -264,7 +284,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         )}
       </div>
 
-      {dialog === 'add' && <AddDialog files={files} by={by} ai={lib.ai} onFiles={upload} onTake={take} onStart={start} onPlugin={connect} onClose={() => { setDialog(''); setFiles((f) => f.filter((r) => r.state === 'wait' || r.state === 'send')); if (files.some((f) => f.id)) { setChip(''); go('lib'); } }} />}
+      {dialog === 'add' && <AddDialog files={files} by={by} rough={!lib.ai && lib.eyes === 'off'} onFiles={upload} onTake={take} onStart={start} onPlugin={connect} onClose={() => { setDialog(''); setFiles((f) => f.filter((r) => r.state === 'wait' || r.state === 'send')); if (files.some((f) => f.id)) { setChip(''); go('lib'); } }} />}
       {dialog === 'plugin' && <PluginDialog linked={lib.plugin} onClose={() => setDialog('')} />}
       {over && <div className="over">Отпускай, заберу</div>}
       {toast && <div className="toast" role="alert">{toast}</div>}

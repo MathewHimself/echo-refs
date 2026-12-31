@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { api, imagesWord } from '@/lib/client';
+import { api, imagesWord, plural } from '@/lib/client';
 import type { Library } from '@/lib/store';
 import { capital, cleanTag } from '@/lib/vibe';
 import { src, Tick } from './bits';
@@ -12,7 +12,9 @@ export function Tags({ lib, count, act, start, onRename }: Props) {
   const [draft, setDraft] = useState('');
   const tag = lib.tags.find((t) => t.name === name) ?? [...lib.tags].sort((a, b) => (count.get(b.name) ?? 0) - (count.get(a.name) ?? 0))[0];
   const [edit, setEdit] = useState(tag?.name ?? '');
-  useEffect(() => setEdit(tag?.name ?? ''), [tag?.name]);
+  useEffect(() => { setEdit(tag?.name ?? ''); setSaid(''); }, [tag?.name]);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
   // Порядок держим, пока открыт один тег: картинка не должна прыгать из-под пальца после отметки.
   const order = useMemo(() => [...lib.refs].sort((a, b) => Number(b.tags.includes(tag?.name ?? '')) - Number(a.tags.includes(tag?.name ?? ''))).map((r) => r.id), [tag?.name, lib.refs.length]); // eslint-disable-line
   const by = new Map(lib.refs.map((r) => [r.id, r]));
@@ -20,6 +22,12 @@ export function Tags({ lib, count, act, start, onRename }: Props) {
   const create = async () => {
     const t = cleanTag(draft);
     if (t && await act(async () => { await start(); await api('/api/tags', { name: t }); })) { setName(t); setDraft(''); }
+  };
+  const spread = async () => {
+    if (!tag) return;
+    setBusy(true);
+    await act(async () => { const { added } = await api<{ added: number }>('/api/tags/spread', { name: tag.name }); setSaid(added ? `Добавил ${imagesWord(added)}. Лишние сними.` : 'Больше похожих не нашлось.'); });
+    setBusy(false);
   };
   const rename = async () => {
     const to = cleanTag(edit);
@@ -31,7 +39,7 @@ export function Tags({ lib, count, act, start, onRename }: Props) {
   return (
     <>
       <h1>Теги</h1>
-      <p className="lead">Их расставляю я, но только из этого списка. Переименуй, убери лишние или добавь свои: поиск подстроится.</p>
+      <p className="lead">Их расставляю я, но только из этого списка. Свой тег покажи на трёх картинках, дальше он будет ставиться сам.</p>
       <div className="tags">
         <div>
           <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
@@ -48,6 +56,9 @@ export function Tags({ lib, count, act, start, onRename }: Props) {
                 <label className="check"><input type="checkbox" checked={!tag.muted} onChange={() => act(() => api('/api/tags', { name: tag.name, muted: !tag.muted }, 'PATCH'))} />Учитывать в поиске</label>
                 <button className="link" onClick={() => act(() => api('/api/tags', { name: tag.name }, 'DELETE'))}>Удалить тег</button>
               </div>
+              {lib.refs.length > 0 && (tag.examples >= 3
+                ? <div className="row" style={{ marginTop: 10 }}><button className="btn" disabled={busy} onClick={spread}>{busy ? 'Ищу' : 'Найти похожие'}</button><span className="soft small" role="status">{said || 'Поставлю тег картинкам, похожим на твои отметки.'}</span></div>
+                : !tag.known && <p className="small" style={{ marginTop: 10 }}>Покажи пример: отметь {3 - tag.examples} {plural(3 - tag.examples, 'картинку', 'картинки', 'картинок')}{tag.examples ? ' ещё' : ''}, и я найду остальные.</p>)}
               <p className="soft small" style={{ marginTop: 14 }}>{!lib.refs.length ? 'Картинок пока нет. Добавь их, и я расставлю теги.' : n ? `${imagesWord(n)} с этим тегом. Нажми на картинку, чтобы добавить или снять тег.` : 'Пока ни одной картинки. Отметь подходящие ниже.'}</p>
               <div className="squares">
                 {order.flatMap((id) => by.get(id) ?? []).filter((r) => r.status === 'ready').map((r) => {

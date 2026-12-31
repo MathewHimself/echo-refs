@@ -119,3 +119,7 @@ dialog::backdrop { background: rgba(10, 10, 10, .4); }
 }
 @media (max-width: 460px) { .head b { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.group { margin-top: 36px; }
+.group h2 { margin-bottom: 14px; }
+.group h2 .soft { font-weight: 300; }

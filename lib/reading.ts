@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { pool, q, tx } from './db';
 import { askJson, LimitError, llmReady, LlmError, metered, prompt } from './llm';
+import { eyesOff, openEyes, pack, see, unpack } from './eyes';
+import { describe, learnTag, MIN_EXAMPLES } from './heads';
 import { pixelScales } from './pixels';
 import { saveVibe, type Vibe } from './store';
 import { SCALES, TYPES } from './vibe';
@@ -53,20 +55,84 @@ export async function claimJob(): Promise<Job | undefined> {
   return job;
 }
 
+const tagsOf = (userId: string) => q<{ name: string; base: string | null }>('select name, base from tags where user_id = $1 order by name', [userId]);
+
+/** Теги, которым человек научил сервис своими отметками. */
+export async function learned(userId: string, only?: string): Promise<{ name: string; fits: (v: Float32Array) => boolean }[]> {
+  const rows = await q<{ tag: string; list: Buffer[] }>(
+    `select t.tag, array_agg(r.embedding) as list from ref_tags t join refs r on r.id = t.ref_id
+     where t.user_id = $1 and t.manual and r.embedding is not null and ($3::text is null or t.tag = $3) group by t.tag having count(*) >= $2`, [userId, MIN_EXAMPLES, only ?? null]);
+  return rows.flatMap((r) => { const fits = learnTag(r.list.map(unpack)); return fits ? [{ name: r.tag, fits }] : []; });
+}
+
+/** Встроенная модель. Теги приводим к словарю человека: переименованный узнаём, удалённый не возвращаем. */
+async function readLocal(userId: string, v: Float32Array): Promise<Vibe> {
+  const d = describe(v), names = new Map((await tagsOf(userId)).flatMap((t) => (t.base ? [[t.base, t.name] as const] : [])));
+  return { ...d, tags: d.tags.flatMap((t) => names.get(t) ?? []), method: 'local' };
+}
+
+/** Порядок: большая модель, если есть ключ, потом встроенная, потом разбор по пикселям. */
 export async function processJob(job: Job): Promise<void> {
-  const [img] = await q<{ image: Buffer }>('select image from ref_images where ref_id = $1', [job.id]);
+  const [img] = await q<{ image: Buffer; embedding: Buffer | null }>('select i.image, r.embedding from ref_images i join refs r on r.id = i.ref_id where r.id = $1', [job.id]);
   if (!img) return;
-  const save = (v: Vibe) => tx((c) => saveVibe(c, job.user_id, job.id, v));
+  let v: Float32Array | null = img.embedding && unpack(img.embedding);
+  if (!v) v = await see(img.image).catch(() => null);
+  const save = async (vibe: Vibe) => {
+    const extra = v ? (await learned(job.user_id)).filter((t) => t.fits(v)).map((t) => t.name) : [];
+    await tx((c) => saveVibe(c, job.user_id, job.id, { ...vibe, tags: [...new Set([...vibe.tags, ...extra])] }, v && pack(v)));
+  };
   try {
-    if (!llmReady()) throw new LimitError('Модель не подключена');
+    if (!llmReady()) throw new LimitError('Большая модель не подключена');
     if (job.attempts > MAX_ATTEMPTS) throw new LlmError('Разметка зависла', false);
     await save(await metered(job.user_id, 'vibe', () => readWithModel(job.user_id, img.image)));
   } catch (e) {
     if (llmReady()) console.warn(`[reading] ${job.id}: ${(e as Error).message}`);
     const again = !(e instanceof LimitError) && !(e instanceof LlmError && !e.retryable) && job.attempts < MAX_ATTEMPTS;
-    if (again) await q(`update refs set status = 'queued', locked_at = null, run_after = now() + make_interval(secs => $2) where id = $1`, [job.id, 4 * 3 ** (job.attempts - 1)]);
-    // Модель не справилась: черновик по пикселям лучше, чем картинка, которую не найти.
-    else await save({ type: null, tags: [], method: 'pixels', ...(await pixelScales(img.image)) });
+    if (again) {
+      await q(`update refs set status = 'queued', locked_at = null, embedding = coalesce($3, embedding), run_after = now() + make_interval(secs => $2) where id = $1`, [job.id, 4 * 3 ** (job.attempts - 1), v && pack(v)]);
+    } else await save(v ? await readLocal(job.user_id, v) : { type: null, tags: [], method: 'pixels', ...(await pixelScales(img.image)) });
+  }
+}
+
+/** Картинки, добавленные до появления модели: черновики перечитываем, остальным досчитываем только числа для обучения на примерах. */
+async function catchUp(): Promise<void> {
+  // Попытки не обнуляем: картинка, которую модель не осилила, не должна крутиться по кругу.
+  await q(`update refs set status = 'queued', run_after = now() where method = 'pixels' and status = 'ready' and attempts <= $1`, [MAX_ATTEMPTS]);
+  for (;;) {
+    const list = await q<{ id: string; user_id: string; method: string; image: Buffer; tagged: boolean }>(
+      `select r.id, r.user_id, r.method, i.image, exists (select 1 from ref_tags t where t.ref_id = r.id) as tagged
+       from refs r join ref_images i on i.ref_id = r.id where r.embedding is null and r.status = 'ready' order by r.created_at limit 8`);
+    if (!list.length) return;
+    for (const r of list) {
+      const v = await see(r.image);
+      // Шкалы человек уже поставил сам, а теги без модели остались пустыми.
+      if (r.method === 'human' && !r.tagged) { const vibe = await readLocal(r.user_id, v); await tx((c) => saveVibe(c, r.user_id, r.id, vibe, pack(v))); }
+      else await q('update refs set embedding = $2 where id = $1', [r.id, pack(v)]);
+    }
+  }
+}
+
+const setEyes = (value: string) => q(`insert into service_state (key, value) values ('eyes', $1) on conflict (key) do update set value = $1, updated_at = now()`, [value]);
+/** Готовит встроенную модель в фоне. Пока она скачивается, картинки получают черновую разметку и не ждут. */
+async function wakeEyes(): Promise<void> {
+  if (eyesOff()) return void (await setEyes('off'));
+  for (let first = true; ; first = false) {
+    try {
+      if (first) await setEyes('loading');
+      await openEyes();
+      await setEyes('ready');
+      console.log('[eyes] модель готова');
+      break;
+    } catch (e) {
+      console.warn(`[eyes] ${(e as Error).message}`);
+      await setEyes('off').catch(() => {});
+      await new Promise((r) => setTimeout(r, 5 * 60_000 + 1000));
+    }
+  }
+  // Повторяем: пример добавляет картинки сразу готовыми, без чисел модели.
+  for (;;) {
+    await catchUp().catch((e) => console.error('[eyes]', (e as Error).message));
+    await new Promise((r) => setTimeout(r, 10_000));
   }
 }
 
@@ -83,6 +149,7 @@ export function startWorker(everyMs = 1000, parallel = Number(process.env.WORKER
     setTimeout(tick, everyMs);
   };
   pool();
+  void wakeEyes().catch((e) => console.error('[eyes]', (e as Error).message));
   for (let i = 0; i < parallel; i++) void tick();
   console.log('[worker] запущен');
 }

@@ -31,7 +31,7 @@ export async function askJson<T>({ schema, name, system, user, timeoutMs = 60_00
     try {
       res = await fetch(`${process.env.LLM_BASE_URL!.replace(/\/$/, '')}/chat/completions`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.LLM_API_KEY}` },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.LLM_API_KEY}`, ...(process.env.LLM_PROJECT ? { 'openai-project': process.env.LLM_PROJECT } : {}) },
         body: JSON.stringify({
           model: process.env.LLM_MODEL,
           messages,

@@ -7,9 +7,9 @@ import { Dialog, src } from './bits';
 import { LinkImport } from './LinkImport';
 
 export type FileRow = { key: string; name: string; state: 'wait' | 'send' | 'done' | 'bad'; id?: string; duplicate?: boolean; error?: string };
-type Props = { files: FileRow[]; by: Map<string, Ref>; ai: boolean; onFiles: (f: File[]) => void; onTake: (title: string, list: Found[]) => void; onStart: () => Promise<unknown>; onPlugin: () => void; onClose: () => void };
+type Props = { files: FileRow[]; by: Map<string, Ref>; rough: boolean; onFiles: (f: File[]) => void; onTake: (title: string, list: Found[]) => void; onStart: () => Promise<unknown>; onPlugin: () => void; onClose: () => void };
 
-export function AddDialog({ files, by, ai, onFiles, onTake, onStart, onPlugin, onClose }: Props) {
+export function AddDialog({ files, by, rough, onFiles, onTake, onStart, onPlugin, onClose }: Props) {
   const [picking, setPicking] = useState(false);
   const text = (f: FileRow) => {
     if (f.state === 'bad') return f.error;
@@ -42,7 +42,7 @@ export function AddDialog({ files, by, ai, onFiles, onTake, onStart, onPlugin, o
         </>
       ) : (
         <>
-          {!ai && <p className="soft small">Модель пока не подключена, поэтому разметка будет черновой: по цвету и фактуре.</p>}
+          {rough && <p className="soft small">Модель не скачалась, поэтому разметка будет черновой: по цвету и фактуре. Попробую ещё раз сам.</p>}
           <button className="link" onClick={onPlugin}>Собрать прямо из Figma плагином</button>
         </>
       )}

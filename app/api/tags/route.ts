@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { q } from '@/lib/db';
 import { body, HttpError, route } from '@/lib/http';
-import { cleanTag } from '@/lib/vibe';
+import { cleanTag, DEFAULT_TAGS } from '@/lib/vibe';
 
 const Name = z.string().max(200).transform(cleanTag).pipe(z.string().min(1));
 
@@ -9,7 +9,7 @@ export const POST = route(async (req, user) => {
   const { name } = await body(req, z.object({ name: Name }));
   const [n] = await q<{ n: number }>('select count(*)::int n from tags where user_id = $1', [user.id]);
   if (n.n >= 100) throw new HttpError(409, 'Тегов уже 100. Удали лишние, иначе разметка расплывётся.');
-  await q('insert into tags (user_id, name) values ($1,$2) on conflict do nothing', [user.id, name]);
+  await q('insert into tags (user_id, name, base) values ($1,$2,$3) on conflict do nothing', [user.id, name, DEFAULT_TAGS.includes(name) ? name : null]);
   return { name };
 });
 
