@@ -13,7 +13,7 @@ export const POST = route(async (req, user) => {
   try {
     bytes = await download(p.url, p.page);
   } catch (e) {
-    if (e instanceof FetchError) throw new HttpError(422, e.message);
+    if (e instanceof FetchError) throw new HttpError(e.temporary ? 503 : 422, e.message);
     throw e;
   }
   return save(user, bytes, { source: 'web', folder: p.folder, page: p.page });

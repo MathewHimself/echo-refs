@@ -56,6 +56,7 @@ button:disabled { cursor: default; opacity: .5; }
 .ring:hover { background: var(--panel); }
 .ring .track { stroke: #e4e4e4; }
 .ring .fill { stroke: var(--go); transition: stroke-dashoffset .4s; }
+.ring.warn .track { stroke: #f1cdca; }
 .ring.warn .fill { stroke: var(--bad); }
 .body { flex: 1; min-height: 0; display: flex; }
 main.main { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 12px 40px 48px; }

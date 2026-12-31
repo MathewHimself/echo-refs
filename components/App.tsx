@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, imagesWord, plural, refsWord } from '@/lib/client';
+import { api, type ApiError, imagesWord, plural, refsWord } from '@/lib/client';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
 import { AddDialog } from './AddDialog';
@@ -21,6 +21,7 @@ type Tab = 'lib' | 'find' | 'tags' | 'projects';
 type Dropped = { id: string; reason: string };
 type Shared = { tab: Tab; chip: string; sel: string[]; scales: number[]; off: string[]; dropped: Dropped[]; banned: string[] };
 type Sent = { id: string; duplicate: boolean };
+const PAUSES = [3000, 6000, 12_000, 24_000, 40_000];
 type Job = { name: string; run: () => Promise<Sent> };
 const fileName = (url: string) => { try { return decodeURIComponent(new URL(url).pathname.split('/').pop() || '').slice(0, 60).replace(/^eyJ.*/, '') || 'картинка по ссылке'; } catch { return 'картинка по ссылке'; } };
 const EMPTY: Library = { refs: [], tags: [], collections: [], plugin: false, ai: false, eyes: 'loading' };
@@ -46,7 +47,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const { lib, refresh, refreshSoon, pending } = useLibrary(initial ?? { ...EMPTY, ai }, Boolean(initial), dialog === 'plugin');
 
   const by = useMemo(() => new Map(lib.refs.map((r) => [r.id, r])), [lib.refs]);
-  const reading = useReading(lib.refs, by);
+  const reading = useReading(lib.refs, by, dialog === 'read' || files.some((f) => !settled(f)));
   const picked = useMemo(() => sel.flatMap((id) => by.get(id) ?? []), [sel, by]);
   const words = useMemo(() => commonWords(picked.map((r) => r.tags)), [picked]);
   const read = useMemo(() => mean(picked.map((r) => r.scales)), [picked]);
@@ -74,6 +75,17 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   useEffect(() => { if (sel.some((id) => !by.has(id))) choose(sel.filter((id) => by.has(id))); }); // eslint-disable-line
 
   const busySending = files.some((f) => !settled(f));
+  // Загрузка закончилась: даём кольцу замкнуться и убираем значок. Если окно открыто, список останется, пока его не закроют.
+  useEffect(() => {
+    if (!files.length || busySending || dialog === 'load') return;
+    const t = setTimeout(() => {
+      const bad = files.filter((f) => f.state === 'bad');
+      if (bad.length) setToast(bad.length === 1 ? `${bad[0].name} не загрузилась. ${bad[0].error}` : `Не загрузилось ${imagesWord(bad.length)}. ${bad[0].error}`);
+      setFiles([]);
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [files, busySending, dialog]);
+
   const { away, comeBack } = useOneTab<Shared>({
     // Пока идёт загрузка, вкладку не отдаём: вместе с ней пропали бы ещё не отправленные файлы.
     give: () => (busySending ? null : { tab, chip, sel, scales, off, dropped, banned }),
@@ -107,17 +119,26 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
     const rows: FileRow[] = list.map((f) => ({ key: crypto.randomUUID(), name: f.name, state: 'wait' }));
     setFiles((old) => [...(old.every(settled) ? [] : old), ...rows]);
     const set = (key: string, p: Partial<FileRow>) => setFiles((old) => old.map((r) => (r.key === key ? { ...r, ...p } : r)));
-    try { await start(); } catch (e) { rows.forEach((r) => set(r.key, { state: 'bad', error: (e as Error).message })); return; }
-    let next = 0;
+    let session: Promise<unknown> | null = null;
+    const signIn = () => (session ??= start().catch((e) => { session = null; throw e; }));
+    const todo = list.map((job, i) => ({ key: rows[i].key, run: job.run, tries: 0, at: 0 }));
     const line = async () => {
-      while (next < list.length) {
-        const i = next++, { key } = rows[i];
-        set(key, { state: 'send' });
+      while (todo.length) {
+        const i = todo.findIndex((t) => t.at <= Date.now());
+        if (i < 0) { await new Promise((r) => setTimeout(r, 300)); continue; }
+        const [t] = todo.splice(i, 1);
+        set(t.key, { state: 'send' });
         try {
-          const r = await list[i].run();
-          set(key, { state: 'done', id: r.id, duplicate: r.duplicate });
+          await signIn();
+          const r = await t.run();
+          set(t.key, { state: 'done', id: r.id, duplicate: r.duplicate });
           if (!r.duplicate) addReading(r.id);
-        } catch (e) { set(key, { state: 'bad', error: (e as Error).message }); }
+        } catch (e) {
+          // Временный сбой: ждём и пробуем снова. Пока интернета нет совсем, попытки не тратим.
+          const pause = (e as ApiError).temporary ? PAUSES[t.tries] : undefined;
+          if (pause) { todo.push({ ...t, tries: navigator.onLine ? t.tries + 1 : t.tries, at: Date.now() + pause }); set(t.key, { state: 'hold' }); }
+          else set(t.key, { state: 'bad', error: (e as Error).message });
+        }
         refreshSoon();
       }
     };
@@ -194,7 +215,6 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
   const allOn = shown.length > 0 && shown.every((r) => sel.includes(r.id));
   const quick = lib.refs.filter((r) => r.method === 'local' || r.method === 'pixels').length;
 
-  // Законченную загрузку посмотрели, значок больше не нужен.
   const closeLoad = () => { setDialog(''); setFiles((f) => (f.every(settled) ? [] : f)); };
 
   if (away) return (
@@ -214,7 +234,7 @@ export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
         </nav>
         <div className="tools">
           {reading.list.length > 0 && <Ring icon="read" name="Разметка" done={reading.done.length} total={reading.list.length} onClick={() => setDialog('read')} />}
-          {files.length > 0 && <Ring icon="load" name="Загрузка" done={files.filter(settled).length} total={files.length} bad={files.filter((f) => f.state === 'bad').length} onClick={() => setDialog('load')} />}
+          {files.length > 0 && <Ring icon="load" name="Загрузка" done={files.filter(settled).length} total={files.length} held={files.some((f) => f.state === 'hold')} onClick={() => setDialog('load')} />}
           <button className="btn grey" aria-label="Добавить" onClick={() => setDialog('add')}><span>Добавить</span><svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.900" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></button>
         </div>
       </header>

@@ -9,6 +9,8 @@ export class FetchError extends Error {
   constructor(message: string, readonly status = 0) {
     super(message);
   }
+  /** Сайт не ответил или просит подождать: позже может получиться. */
+  get temporary() { return this.status === 429 || this.status >= 500; }
 }
 
 export const AGENT = 'EchoRefs/0.2 (+https://github.com/MathewHimself/echo-refs)';
@@ -61,7 +63,7 @@ export async function get(address: string, o: Options): Promise<Got> {
 
 function once(url: URL, o: Options, signal: AbortSignal): Promise<Got | { next: URL }> {
   return new Promise((ok, no) => {
-    const fail = (e: unknown) => no(e instanceof FetchError ? e : new FetchError(signal.aborted ? 'Сайт отвечает слишком долго' : 'Сайт не открылся. Проверь ссылку.'));
+    const fail = (e: unknown) => no(e instanceof FetchError ? e : new FetchError(signal.aborted ? 'Сайт отвечает слишком долго' : 'Сайт не открылся. Проверь ссылку.', 504));
     const req = (url.protocol === 'https:' ? https : http).get(url, {
       signal, lookup: trusted(url) ? undefined : guarded,
       headers: { 'user-agent': AGENT, accept: o.accept, 'accept-language': 'ru,en;q=0.8', 'accept-encoding': 'gzip, br', ...(o.referer ? { referer: o.referer } : {}) },

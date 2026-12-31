@@ -5,7 +5,7 @@ import type { Ref } from '@/lib/store';
 import { capital } from '@/lib/vibe';
 import { Dialog, src } from './bits';
 
-export type FileRow = { key: string; name: string; state: 'wait' | 'send' | 'done' | 'bad'; id?: string; duplicate?: boolean; error?: string };
+export type FileRow = { key: string; name: string; state: 'wait' | 'send' | 'hold' | 'done' | 'bad'; id?: string; duplicate?: boolean; error?: string };
 export const settled = (f: FileRow) => f.state === 'done' || f.state === 'bad';
 
 const R = 18, LINE = 2 * Math.PI * R;
@@ -15,10 +15,10 @@ const ICONS = {
 };
 
 /** Значок с кольцом прогресса, как у загрузок в браузере. */
-export function Ring({ icon, name, done, total, bad = 0, onClick }: { icon: keyof typeof ICONS; name: string; done: number; total: number; bad?: number; onClick: () => void }) {
-  const label = `${name}: готово ${done} из ${total}${bad ? `, с ошибкой ${bad}` : ''}`;
+export function Ring({ icon, name, done, total, held = false, onClick }: { icon: keyof typeof ICONS; name: string; done: number; total: number; held?: boolean; onClick: () => void }) {
+  const label = `${name}: готово ${done} из ${total}${held ? ', связь прервалась, сейчас продолжу' : ''}`;
   return (
-    <button className={`ring${bad ? ' warn' : ''}`} aria-label={label} title={label} onClick={onClick}>
+    <button className={`ring${held ? ' warn' : ''}`} aria-label={label} title={label} onClick={onClick}>
       <svg aria-hidden width="44" height="44" viewBox="0 0 44 44" fill="none" strokeWidth="3" strokeLinecap="round">
         <circle className="track" cx="22" cy="22" r={R} />
         {done > 0 && <circle className="fill" cx="22" cy="22" r={R} strokeDasharray={LINE} strokeDashoffset={LINE * (1 - done / total)} transform="rotate(-90 22 22)" />}
@@ -38,12 +38,12 @@ const Part = ({ title, n, children }: { title: string; n: number; children: Reac
 
 export function LoadDialog({ files, onShow, onClose }: { files: FileRow[]; onShow: () => void; onClose: () => void }) {
   const bad = files.filter((f) => f.state === 'bad'), done = files.filter((f) => f.state === 'done');
-  const now = [...files.filter((f) => f.state === 'send'), ...files.filter((f) => f.state === 'wait')];
+  const now = [...files.filter((f) => f.state === 'hold'), ...files.filter((f) => f.state === 'send'), ...files.filter((f) => f.state === 'wait')];
   return (
     <Dialog title={now.length ? `Загружено ${done.length} из ${files.length}` : 'Загрузка закончена'} onClose={onClose}>
       <div className="files">
         <Part title="Не получилось" n={bad.length}>{bad.map((f) => <Row key={f.key} name={f.name} text={f.error ?? ''} bad />)}</Part>
-        <Part title="В процессе" n={now.length}>{now.map((f) => <Row key={f.key} name={f.name} text={f.state === 'send' ? 'Загружаю' : 'В очереди'} />)}</Part>
+        <Part title="В процессе" n={now.length}>{now.map((f) => <Row key={f.key} name={f.name} text={f.state === 'hold' ? 'Прервалось, сейчас попробую ещё раз' : f.state === 'send' ? 'Загружаю' : 'В очереди'} bad={f.state === 'hold'} />)}</Part>
         <Part title="Загружены" n={done.length}>{done.map((f) => <Row key={f.key} id={f.id} name={f.name} text={f.duplicate ? 'Уже была в библиотеке' : 'В библиотеке'} />)}</Part>
       </div>
       {now.length ? <button className="btn big grey" onClick={onClose}>Свернуть</button> : <button className="btn big" onClick={onShow}>{done.length ? 'Показать в библиотеке' : 'Понятно'}</button>}
@@ -52,7 +52,7 @@ export function LoadDialog({ files, onShow, onClose }: { files: FileRow[]; onSho
 }
 
 /** Помнит, что размечалось с начала пачки: сервер отдаёт только текущее состояние, а кольцу нужна доля. */
-export function useReading(refs: Ref[], by: Map<string, Ref>) {
+export function useReading(refs: Ref[], by: Map<string, Ref>, hold: boolean) {
   const [ids, setIds] = useState<string[]>([]);
   const add = useCallback((id: string) => setIds((old) => (old.includes(id) ? old : [...old, id])), []);
   useEffect(() => {
@@ -68,6 +68,13 @@ export function useReading(refs: Ref[], by: Map<string, Ref>) {
   }, [refs, by]);
   const list = useMemo(() => ids.flatMap((id) => by.get(id) ?? []), [ids, by]);
   const done = list.filter((r) => r.status === 'ready');
+  // Всё размечено: значок уходит сам. Если часть картинок ещё не дошла до страницы, ждём подольше.
+  const over = ids.length > 0 && !hold && done.length === list.length;
+  useEffect(() => {
+    if (!over) return;
+    const t = setTimeout(() => setIds([]), list.length === ids.length ? 1500 : 6000);
+    return () => clearTimeout(t);
+  }, [over, ids.length, list.length]);
   return { list, done, add, clear: () => { if (done.length === list.length) setIds([]); } };
 }
 
