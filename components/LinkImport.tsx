@@ -2,7 +2,6 @@
 import { useState } from 'react';
 import { api, imagesWord } from '@/lib/client';
 import type { Found, Look } from '@/lib/import';
-import { Tick } from './bits';
 
 const SMALL = 200;
 
@@ -45,13 +44,12 @@ export function LinkImport({ onStart, onTake, onOpen }: { onStart: () => Promise
         <h3 style={{ fontSize: 17, fontWeight: 400, lineHeight: 1.3 }}>{found.title}</h3>
         <p className="soft small">{shown.length ? `${imagesWord(shown.length)}${found.more ? ', это первая часть' : ''}. Сними лишние.` : 'Крупных картинок здесь нет.'}</p>
       </div>
-      <div className="picks">
+      <div className="picks pickable">
         {shown.map((i) => {
           const on = !off.has(i.url);
           return (
             <button key={i.url} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label="Картинка" onClick={() => toggle(i.url)}>
               <img src={i.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={(e) => { const t = e.currentTarget; if (!i.width && Math.min(t.naturalWidth, t.naturalHeight) < SMALL) hide(i.url); }} />
-              {on && <Tick />}
             </button>
           );
         })}

@@ -2,9 +2,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export const src = (id: string) => `/api/images/${id}`;
-export const Tick = () => (
-  <span className="tick"><svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500" /></svg></span>
-);
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);

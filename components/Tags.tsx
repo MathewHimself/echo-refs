@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, imagesWord, plural } from '@/lib/client';
 import type { Library } from '@/lib/store';
 import { capital, cleanTag } from '@/lib/vibe';
-import { src, Tick } from './bits';
+import { src } from './bits';
 
 export const Pen = () => <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19z" /></svg>;
 
@@ -82,10 +82,10 @@ export function Tags({ lib, count, act, start, onRename }: Props) {
                 : !tag.known && <p className="small" style={{ marginTop: 10 }}>Покажи пример: добавь {3 - tag.examples} {plural(3 - tag.examples, 'картинку', 'картинки', 'картинок')}{tag.examples ? ' ещё' : ''}, и я найду остальные.</p>)}
               <p className="soft small" style={{ marginTop: 14 }}>{!lib.refs.length ? 'Картинок пока нет. Добавь их, и я расставлю теги.' : choosing ? 'Отметь картинки, которым подходит этот тег.' : n ? `${imagesWord(n)} с этим тегом. Нажми на картинку, чтобы снять его.` : 'Пока ни одной картинки с этим тегом.'}</p>
               {lib.refs.length > 0 && <button className={choosing ? 'btn' : 'btn grey'} style={{ marginTop: 12 }} onClick={() => setChoosing(!choosing)}>{choosing ? 'Готово' : 'Добавить картинки'}</button>}
-              <div className="squares">
+              <div className={`squares${choosing ? ' pickable' : ''}`}>
                 {visible.map((r) => {
                   const on = r.tags.includes(tag.name);
-                  return <button key={r.id} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label={capital(r.why)} onClick={() => act(() => api(`/api/refs/${r.id}`, { tags: on ? r.tags.filter((t) => t !== tag.name) : [...r.tags, tag.name] }, 'PATCH'))}><img src={src(r.id)} alt="" loading="lazy" />{on && <Tick />}</button>;
+                  return <button key={r.id} className={`square${on ? ' on' : ''}`} aria-pressed={on} aria-label={capital(r.why)} onClick={() => act(() => api(`/api/refs/${r.id}`, { tags: on ? r.tags.filter((t) => t !== tag.name) : [...r.tags, tag.name] }, 'PATCH'))}><img src={src(r.id)} alt="" loading="lazy" /></button>;
                 })}
               </div>
             </>

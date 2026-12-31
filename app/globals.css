@@ -70,7 +70,6 @@ main.main { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; scro
 .tile img { display: block; width: 100%; height: auto; clip-path: inset(0 round var(--r)); transition: clip-path .15s; }
 .tile.on { background: var(--go); }
 .tile.on img { clip-path: inset(var(--edge) round calc(var(--r) - var(--edge))); }
-.tick { position: absolute; left: 12px; top: 12px; width: 24px; height: 24px; border-radius: 50%; background: var(--go); display: grid; place-items: center; }
 .cap { margin-top: 8px; font-size: 14px; line-height: 1.4; }
 .cap b { font-weight: 400; }
 .why { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
@@ -104,10 +103,11 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; bord
 .tag.on :focus-visible { outline-color: var(--go); outline-offset: -2px; }
 .tagname { flex: 0 1 260px; min-width: 0; height: 44px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font-size: 24px; font-weight: 400; letter-spacing: -.015em; }
 .squares { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin-top: 16px; }
-.square { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--field); }
-.square img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .38; }
+.square { --r: 12px; --edge: 4px; position: relative; aspect-ratio: 1; border-radius: var(--r); overflow: hidden; background: var(--field); }
+.square img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .38; clip-path: inset(0 round var(--r)); transition: clip-path .15s; }
 .square.on img { opacity: 1; }
-.square .tick { left: 8px; top: 8px; }
+.pickable .square.on { background: var(--go); }
+.pickable .square.on img { clip-path: inset(var(--edge) round calc(var(--r) - var(--edge))); }
 
 dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 28px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); }
 dialog::backdrop { background: rgba(10, 10, 10, .4); }
