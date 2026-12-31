@@ -1,12 +1,16 @@
 'use client';
+import { useState } from 'react';
+import type { Found } from '@/lib/import';
 import type { Ref } from '@/lib/store';
 import { capital } from '@/lib/vibe';
 import { Dialog, src } from './bits';
+import { LinkImport } from './LinkImport';
 
 export type FileRow = { key: string; name: string; state: 'wait' | 'send' | 'done' | 'bad'; id?: string; duplicate?: boolean; error?: string };
-type Props = { files: FileRow[]; by: Map<string, Ref>; ai: boolean; onFiles: (f: File[]) => void; onPlugin: () => void; onClose: () => void };
+type Props = { files: FileRow[]; by: Map<string, Ref>; ai: boolean; onFiles: (f: File[]) => void; onTake: (title: string, list: Found[]) => void; onStart: () => Promise<unknown>; onPlugin: () => void; onClose: () => void };
 
-export function AddDialog({ files, by, ai, onFiles, onPlugin, onClose }: Props) {
+export function AddDialog({ files, by, ai, onFiles, onTake, onStart, onPlugin, onClose }: Props) {
+  const [picking, setPicking] = useState(false);
   const text = (f: FileRow) => {
     if (f.state === 'bad') return f.error;
     if (f.state === 'wait') return 'В очереди';
@@ -18,12 +22,13 @@ export function AddDialog({ files, by, ai, onFiles, onPlugin, onClose }: Props) 
   const loading = files.some((f) => f.state === 'wait' || f.state === 'send');
   return (
     <Dialog title="Добавить референсы" onClose={onClose}>
-      <label className="drop" style={files.length ? { minHeight: 84 } : undefined}>
-        <input type="file" multiple accept="image/*" onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
-        <b>{files.length ? 'Добавить ещё' : 'Перетащи картинки сюда'}</b>
+      {!picking && <label className="drop" style={files.length ? { minHeight: 84 } : undefined}>
+        <input type="file" multiple accept="image/*,.zip" onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        <b>{files.length ? 'Добавить ещё' : 'Перетащи картинки или ZIP-архив'}</b>
         {!files.length && <span className="soft small">или вставь через Ctrl+V, или нажми и выбери</span>}
-      </label>
-      {files.length > 0 ? (
+      </label>}
+      {(!files.length || picking) && <LinkImport onStart={onStart} onTake={onTake} onOpen={setPicking} />}
+      {picking ? null : files.length > 0 ? (
         <>
           <div className="files" role="status">
             {files.map((f) => (

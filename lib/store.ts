@@ -42,10 +42,10 @@ export async function pluginUser(req: Request): Promise<User | null> {
 }
 
 export type Ref = {
-  id: string; width: number; height: number; folder: string; source: string; type: string | null; scales: number[]; why: string;
+  id: string; width: number; height: number; folder: string; source: string; type: string | null; scales: number[]; why: string; page: string | null;
   method: 'ai' | 'pixels' | 'human' | 'demo' | null; status: 'queued' | 'reading' | 'ready'; tags: string[];
 };
-const REF = `r.id, r.width, r.height, r.folder, r.source, r.type, r.scales, r.why, r.method, r.status,
+const REF = `r.id, r.width, r.height, r.folder, r.source, r.type, r.scales, r.why, r.page_url as page, r.method, r.status,
   coalesce((select array_agg(t.tag order by t.tag) from ref_tags t where t.ref_id = r.id), '{}') as tags`;
 
 export const refsOf = (user: User) => q<Ref>(`select ${REF} from refs r where r.user_id = $1 order by r.created_at desc, r.id`, [user.id]);
@@ -71,9 +71,9 @@ export type Library = Awaited<ReturnType<typeof library>>;
 
 export class FullError extends Error {}
 
-type NewRef = { source: 'site' | 'figma' | 'demo'; folder: string; keepDuplicates?: boolean };
+export type NewRef = { source: 'site' | 'figma' | 'demo' | 'web'; folder: string; page?: string; keepDuplicates?: boolean };
 /** Сохраняет картинку и ставит её в очередь на разметку. Повтор узнаёт, даже если картинку пережали. */
-export async function addRef(user: User, input: Buffer, { source, folder, keepDuplicates }: NewRef): Promise<{ id: string; duplicate: boolean }> {
+export async function addRef(user: User, input: Buffer, { source, folder, keepDuplicates, page }: NewRef): Promise<{ id: string; duplicate: boolean }> {
   const img = await normalizeImage(input);
   return tx(async (c) => {
     // Одна загрузка человека за раз: иначе две копии, отправленные вместе, не увидят друг друга.
@@ -82,14 +82,14 @@ export async function addRef(user: User, input: Buffer, { source, folder, keepDu
     const twin = rows.find((r) => r.sha === img.sha) ?? (keepDuplicates ? undefined : rows.find((r) => sameImage(r, img)));
     if (twin) return { id: twin.id, duplicate: true };
     if (rows.length >= MAX_REFS) throw new FullError(`В библиотеке уже ${MAX_REFS} картинок, это предел`);
-    const id = await insertRef(c, user, img, source, folder);
+    const id = await insertRef(c, user, img, source, folder, page);
     return { id, duplicate: false };
   });
 }
 
 type Img = Awaited<ReturnType<typeof normalizeImage>>;
-async function insertRef(c: PoolClient, user: User, img: Img, source: string, folder: string): Promise<string> {
-  const { rows } = await c.query('insert into refs (user_id, folder, source, width, height, sha, print) values ($1,$2,$3,$4,$5,$6,$7) returning id', [user.id, folder.trim().slice(0, 60), source, img.width, img.height, img.sha, img.print]);
+async function insertRef(c: PoolClient, user: User, img: Img, source: string, folder: string, page: string | null = null): Promise<string> {
+  const { rows } = await c.query('insert into refs (user_id, folder, source, width, height, sha, print, page_url) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id', [user.id, folder.trim().slice(0, 60), source, img.width, img.height, img.sha, img.print, page]);
   await c.query('insert into ref_images (ref_id, thumb, image) values ($1,$2,$3)', [rows[0].id, img.thumb, img.image]);
   return rows[0].id;
 }

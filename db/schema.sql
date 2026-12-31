@@ -16,7 +16,7 @@ create table if not exists refs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references users on delete cascade,
   folder text not null default '',
-  source text not null check (source in ('site', 'figma', 'demo')),
+  source text not null,
   width int not null,
   height int not null,
   sha text not null,
@@ -35,6 +35,10 @@ create table if not exists refs (
   unique (user_id, sha),
   unique (user_id, id)
 );
+-- откуда картинка: страница сайта или блок Are.na
+alter table refs add column if not exists page_url text;
+alter table refs drop constraint if exists refs_source_check;
+alter table refs add constraint refs_source_check check (source in ('site', 'figma', 'demo', 'web'));
 create index if not exists refs_queue on refs (run_after) where status <> 'ready';
 create index if not exists refs_user on refs (user_id, created_at desc);
 create table if not exists ref_images (

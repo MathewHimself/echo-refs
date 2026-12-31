@@ -205,7 +205,10 @@ $('stop').onclick = () => { stopped = true; $('sendTitle').textContent = 'Зак
 $('again').onclick = () => { phase = 'pick'; show(); };
 $('all').onclick = () => tell({ type: 'all' });
 $('whole').onchange = (e) => tell({ type: 'whole', value: e.target.checked });
-$('open').onclick = $('site').onclick = () => window.open(link.url, '_blank');
+// Новую вкладку браузер откроет в любом случае, но сайт сам закроет прежнюю и перенесёт сюда выбор: останется одна.
+const openSite = (folder) => window.open(`${link.url}/?from=figma${folder ? `&folder=${encodeURIComponent(folder)}` : ''}`, 'echo-refs');
+$('open').onclick = () => openSite($('folder').value.trim().slice(0, 60));
+$('site').onclick = () => openSite('');
 
 // Выложить
 const shots = new Map();

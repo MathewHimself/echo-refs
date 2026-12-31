@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, refsWord } from '@/lib/client';
+import type { Found } from '@/lib/import';
 import type { Library, Ref } from '@/lib/store';
 import { capital, commonWords, mean, reasons, vibeName } from '@/lib/vibe';
 import { AddDialog, type FileRow } from './AddDialog';
@@ -8,13 +9,19 @@ import { Masonry, src, Tick } from './bits';
 import { Panel } from './Panel';
 import { PluginDialog } from './PluginDialog';
 import { Tags } from './Tags';
+import { useOneTab } from './useOneTab';
+import { isZip, unzipImages } from '@/lib/unzip';
 
 type Tab = 'lib' | 'find' | 'tags';
 type Dropped = { id: string; reason: string };
+type Shared = { tab: Tab; chip: string; sel: string[]; scales: number[]; off: string[]; dropped: Dropped[]; banned: string[] };
+type Sent = { id: string; duplicate: boolean };
+type Job = { name: string; run: () => Promise<Sent> };
+const fileName = (url: string) => { try { return decodeURIComponent(new URL(url).pathname.split('/').pop() || '').slice(0, 60).replace(/^eyJ.*/, '') || 'картинка по ссылке'; } catch { return 'картинка по ссылке'; } };
 const EMPTY: Library = { refs: [], tags: [], collections: [], plugin: false, ai: false };
 
-export function App({ initial }: { initial: Library | null }) {
-  const [lib, setLib] = useState(initial ?? EMPTY);
+export function App({ initial, ai }: { initial: Library | null; ai: boolean }) {
+  const [lib, setLib] = useState(initial ?? { ...EMPTY, ai });
   const [tab, setTab] = useState<Tab>('lib');
   const [chip, setChip] = useState('');
   const [sel, setSel] = useState<string[]>([]);
@@ -66,6 +73,17 @@ export function App({ initial }: { initial: Library | null }) {
   // Картинку удалили или она ещё размечалась, когда её выбрали.
   useEffect(() => { if (sel.some((id) => !by.has(id))) choose(sel.filter((id) => by.has(id))); }); // eslint-disable-line
 
+  const busySending = files.some((f) => f.state === 'wait' || f.state === 'send');
+  const { away, comeBack } = useOneTab<Shared>({
+    // Пока идёт загрузка, вкладку не отдаём: вместе с ней пропали бы ещё не отправленные файлы.
+    give: () => (busySending ? null : { tab, chip, sel, scales, off, dropped, banned }),
+    take: (s, folder) => {
+      if (s) { setTab(s.tab); setChip(s.chip); setSel(s.sel); setScales(s.scales); setOff(s.off); setDropped(s.dropped); setBanned(s.banned); }
+      if (folder) { setTab('lib'); setChip('@' + folder); }
+      void refresh().catch(() => {});
+    },
+  });
+
   const query = useMemo(() => ({ sources: sel, scales, words: words.filter((w) => !off.includes(w)), dropped: dropped.map((d) => d.id), bannedTypes: banned }), [sel, scales, words, off, dropped, banned]);
   const queryKey = JSON.stringify([query, lib.tags]);
   useEffect(() => {
@@ -78,10 +96,11 @@ export function App({ initial }: { initial: Library | null }) {
   }, [tab, queryKey, pending]); // eslint-disable-line
 
   const start = () => api('/api/session', {});
-  const upload = useCallback(async (list: File[]) => {
+  /** Общая очередь: файлы и картинки по ссылке идут по три сразу, сбой одной не мешает остальным. */
+  const enqueue = useCallback(async (list: Job[]) => {
     if (!list.length) return;
     setDialog('add');
-    const rows: FileRow[] = list.map((f) => ({ key: crypto.randomUUID(), name: f.name || 'картинка из буфера', state: 'wait' }));
+    const rows: FileRow[] = list.map((f) => ({ key: crypto.randomUUID(), name: f.name, state: 'wait' }));
     setFiles((old) => [...old.filter((r) => r.state !== 'done'), ...rows]);
     const set = (key: string, p: Partial<FileRow>) => setFiles((old) => old.map((r) => (r.key === key ? { ...r, ...p } : r)));
     try { await start(); } catch (e) { rows.forEach((r) => set(r.key, { state: 'bad', error: (e as Error).message })); return; }
@@ -90,10 +109,8 @@ export function App({ initial }: { initial: Library | null }) {
       while (next < list.length) {
         const i = next++, { key } = rows[i];
         set(key, { state: 'send' });
-        const form = new FormData();
-        form.append('file', list[i]);
         try {
-          const r = await api<{ id: string; duplicate: boolean }>('/api/refs', form);
+          const r = await list[i].run();
           set(key, { state: 'done', id: r.id, duplicate: r.duplicate });
         } catch (e) { set(key, { state: 'bad', error: (e as Error).message }); }
         void refresh().catch(() => {});
@@ -101,6 +118,22 @@ export function App({ initial }: { initial: Library | null }) {
     };
     await Promise.all([line(), line(), line()]);
   }, [refresh]);
+
+  const upload = useCallback(async (list: File[]) => {
+    const jobs: Job[] = [];
+    for (const file of list) {
+      const send = (f: File, folder = '') => () => { const form = new FormData(); form.append('file', f); form.append('folder', folder); return api<Sent>('/api/refs', form); };
+      if (!isZip(file)) { jobs.push({ name: file.name || 'картинка из буфера', run: send(file) }); continue; }
+      setToast(`Распаковываю ${file.name}`);
+      try {
+        const { files: inside, folder } = await unzipImages(file);
+        setToast(inside.length ? '' : `В архиве ${file.name} нет картинок`);
+        inside.forEach((f) => jobs.push({ name: f.name, run: send(f, folder) }));
+      } catch (e) { fail(e); }
+    }
+    await enqueue(jobs);
+  }, [enqueue, fail]);
+  const take = (title: string, list: Found[]) => enqueue(list.map((i) => ({ name: fileName(i.url), run: () => api<Sent>('/api/import/take', { url: i.url, page: i.page, folder: title }) })));
 
   useEffect(() => {
     let depth = 0;
@@ -134,6 +167,14 @@ export function App({ initial }: { initial: Library | null }) {
     r.type ? { label: 'не та область', run: () => { setBanned([...banned, r.type!]); setNote(`Убрал область «${r.type}» из этой подборки.`); } }
       : { label: 'просто не то', run: () => { setDropped([...dropped, { id: r.id, reason: 'просто не то' }]); setNote('Убрал эту картинку.'); } },
   ];
+
+  if (away) return (
+    <main className="alone">
+      <h1>Библиотека открыта в другой вкладке</h1>
+      <p className="soft">Выбор и шкалы переехали туда. Эту вкладку можно закрыть.</p>
+      <button className="btn" onClick={comeBack}>Продолжить здесь</button>
+    </main>
+  );
 
   return (
     <div className="app">
@@ -223,7 +264,7 @@ export function App({ initial }: { initial: Library | null }) {
         )}
       </div>
 
-      {dialog === 'add' && <AddDialog files={files} by={by} ai={lib.ai} onFiles={upload} onPlugin={connect} onClose={() => { setDialog(''); setFiles((f) => f.filter((r) => r.state === 'wait' || r.state === 'send')); if (files.some((f) => f.id)) { setChip(''); go('lib'); } }} />}
+      {dialog === 'add' && <AddDialog files={files} by={by} ai={lib.ai} onFiles={upload} onTake={take} onStart={start} onPlugin={connect} onClose={() => { setDialog(''); setFiles((f) => f.filter((r) => r.state === 'wait' || r.state === 'send')); if (files.some((f) => f.id)) { setChip(''); go('lib'); } }} />}
       {dialog === 'plugin' && <PluginDialog linked={lib.plugin} onClose={() => setDialog('')} />}
       {over && <div className="over">Отпускай, заберу</div>}
       {toast && <div className="toast" role="alert">{toast}</div>}
